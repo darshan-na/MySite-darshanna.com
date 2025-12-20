@@ -48,19 +48,19 @@
         <p>When an application calls <code>write()</code> on a socket, it triggers a deep journey inside the Linux kernel. What looks like a simple function call actually flows through the VFS layer, socket abstractions, security checks, protocol handlers, and packet-construction logic before anything ever reaches the network interface. In this first part of the series, we break down the <strong>write</strong> path piece by piece.</p>
 <h2 id="table-of-contents">Table of Contents</h2>
 <ol>
-<li><a href="#1-the-syscall-transition--from-user-space-to-kernel">The Syscall Transition — From User Space to Kernel</a></li>
-<li><a href="#2-resolving-the-file-descriptor--sys_write-and-ksys_write">Resolving the File Descriptor — <code>sys_write()</code> and <code>ksys_write()</code></a></li>
+<li><a href="#1-the-syscall-transition-from-user-space-to-kernel">The Syscall Transition: From User Space to Kernel</a></li>
+<li><a href="#2-resolving-the-file-descriptor-sys-write-and-ksys-write">Resolving the File Descriptor: sys_write() and ksys_write()</a></li>
 <li><a href="#3-vfs-dispatches-to-the-socket-layer">VFS Dispatches to the Socket Layer</a></li>
-<li><a href="#4-the-socket-layer--struct-socket-and-protocol-operations">The Socket Layer — <code>struct socket</code> and Protocol Operations</a></li>
-<li><a href="#5-sock_sendmsg--security-checks-and-dispatch"><code>sock_sendmsg()</code> — Security Checks and Dispatch</a></li>
-<li><a href="#6-entering-the-transport-layer--struct-sock-and-struct-proto">Entering the Transport Layer — <code>struct sock</code> and <code>struct proto</code></a></li>
-<li><a href="#7-the-packet-container--struct-sk_buff">The Packet Container — <code>struct sk_buff</code></a></li>
-<li><a href="#8-inside-tcp_sendmsg--building-tcp-segments">Inside <code>tcp_sendmsg()</code> — Building TCP Segments</a></li>
-<li><a href="#9-inside-tcp_push--batching-and-transmission-decisions">Inside <code>tcp_push()</code> — Batching and Transmission Decisions</a></li>
-<li><a href="#10-from-tcp-to-the-wire--the-transmit-path">From TCP to the Wire — The Transmit Path</a></li>
+<li><a href="#4-the-socket-layer-struct-socket-and-protocol-operations">The Socket Layer: struct socket and Protocol Operations</a></li>
+<li><a href="#5-security-checks-and-dispatch-sock-sendmsg">Security Checks and Dispatch: sock_sendmsg</a></li>
+<li><a href="#6-entering-the-transport-layer-struct-sock-and-struct-proto">Entering the Transport Layer: struct sock and struct proto</a></li>
+<li><a href="#7-the-packet-container-struct-sk-buff">The Packet Container: struct sk_buff</a></li>
+<li><a href="#8-inside-tcp-sendmsg-building-tcp-segments">Inside tcp_sendmsg():Building TCP Segments</a></li>
+<li><a href="#9-inside-tcp-push-batching-and-transmission-decisions">Inside tcp_push(): Batching and Transmission Decisions</a></li>
+<li><a href="#10-from-tcp-to-the-wire-the-transmit-path">From TCP to the Wire: The Transmit Path</a></li>
 </ol>
 <hr />
-<h3 id="1-the-syscall-transition-from-user-space-to-kernel">1. The Syscall Transition — From User Space to Kernel</h3>
+<h3 id="1-the-syscall-transition-from-user-space-to-kernel">1. The Syscall Transition: From User Space to Kernel</h3>
 <p>When an application calls <code>write(fd, buf, len)</code>, the CPU is still running in user mode. To enter the kernel, the C library (glibc) issues a <code>syscall</code> instruction (on x86-64). This triggers a controlled transition:</p>
 <ul>
 <li>The CPU traps on <code>syscall</code> and switches from user mode → kernel mode</li>
@@ -79,7 +79,7 @@ sys_write()
 </code></pre>
 <p>Inside <code>sys_write()</code>, the kernel starts by figuring out what kind of object the file descriptor refers to. If it's a socket, the call gets routed into the networking stack. That's where things get interesting.</p>
 <hr />
-<h3 id="2-resolving-the-file-descriptor-sys-write-and-ksys-write">2. Resolving the File Descriptor — <code>sys_write()</code> and <code>ksys_write()</code></h3>
+<h3 id="2-resolving-the-file-descriptor-sys-write-and-ksys-write">2. Resolving the File Descriptor: sys_write and ksys_write</h3>
 <p>A file descriptor is just an integer. The kernel's job is to turn it into a usable kernel object. <code>sys_write()</code> does some quick sanity checks and then hands off to its workhorse, <code>ksys_write()</code>:</p>
 <pre><code class="language-c">ssize_t sys_write(unsigned int fd, const char __user *buf, size_t count)
 {
@@ -140,7 +140,7 @@ socket_file_ops.write_iter = sock_write_iter;
 </code></pre>
 <p>Notice how <code>private_data</code> in <code>struct file</code> now becomes meaningful — it holds a pointer to <code>struct socket</code>. This is the glue between the VFS abstraction and the actual networking object.</p>
 <hr />
-<h3 id="4-the-socket-layer-struct-socket-and-protocol-operations">4. The Socket Layer — <code>struct socket</code> and Protocol Operations</h3>
+<h3 id="4-the-socket-layer-struct-socket-and-protocol-operations">4. The Socket Layer: struct socket and Protocol Operations</h3>
 <p>We've now entered the socket layer. This is an intermediate abstraction that sits between the VFS and the actual transport protocols like TCP or UDP.</p>
 <h4 id="what-is-struct-socket">What is <code>struct socket</code>?</h4>
 <pre><code class="language-c">struct socket {
@@ -173,7 +173,7 @@ socket_file_ops.write_iter = sock_write_iter;
 <p>Think of <code>proto_ops</code> as the BSD socket API(Berkeley sockets) translated into kernel function pointers. When you call <code>connect()</code> from user space, it eventually lands on <code>sock-&gt;ops-&gt;connect()</code>.</p>
 <p>For TCP sockets, <code>ops</code> points to <code>inet_stream_ops</code>. For UDP, it's <code>inet_dgram_ops</code>.</p>
 <hr />
-<h3 id="5-sock-sendmsg-security-checks-and-dispatch">5. <code>sock_sendmsg()</code> — Security Checks and Dispatch</h3>
+<h3 id="5-security-checks-and-dispatch-sock-sendmsg">5. Security Checks and Dispatch: sock_sendmsg</h3>
 <p><code>sock_sendmsg()</code> is protocol-agnostic. It handles the common concerns before handing off to the specific transport:</p>
 <ol>
 <li><strong>Validates the socket state</strong> — Is it connected? Was the connection closed?</li>
@@ -185,7 +185,7 @@ socket_file_ops.write_iter = sock_write_iter;
 </code></pre>
 <p>For a TCP socket, <code>sock-&gt;ops</code> points to <code>inet_stream_ops</code>, so this call resolves to <code>inet_sendmsg()</code>, which eventually calls into TCP-specific code.</p>
 <hr />
-<h3 id="6-entering-the-transport-layer-struct-sock-and-struct-proto">6. Entering the Transport Layer — <code>struct sock</code> and <code>struct proto</code></h3>
+<h3 id="6-entering-the-transport-layer-struct-sock-and-struct-proto">6. Entering the Transport Layer: struct sock and struct proto</h3>
 <p>We've passed through VFS and the socket layer. Now we're entering the transport layer — this is where TCP, UDP, and other protocols actually live.</p>
 <h4 id="what-is-struct-sock">What is <code>struct sock</code>?</h4>
 <p>While <code>struct socket</code> is a high-level BSD socket abstraction, <code>struct sock</code> is the <strong>core networking object</strong>. It holds protocol state, buffers, memory accounting, and everything the kernel needs to manage a network connection:</p>
@@ -274,7 +274,7 @@ tcp_sendmsg()                          [Transport Layer: TCP]
 <p>Now that we have a clear understanding of how the data reaches the transport layer, let's dive into <code>tcp_sendmsg()</code> and explore how the kernel actually builds packets and hands them off to the IP layer.</p>
 <p>But first — <code>tcp_sendmsg()</code> doesn't just copy bytes around. It creates <em>packet structures</em> that will travel through every layer of the stack, accumulating headers as they go. To understand what TCP does with your data, we need to meet the data structure that carries every packet through the kernel.</p>
 <hr />
-<h3 id="7-the-packet-container-struct-sk-buff">7. The Packet Container — <code>struct sk_buff</code></h3>
+<h3 id="7-the-packet-container-struct-sk-buff">7. The Packet Container: struct sk_buff</h3>
 <p>Every packet flowing through the Linux network stack — whether it's being sent or received — lives inside an <code>sk_buff</code> (socket buffer). This structure is carefully designed for performance: headers can be added or removed without copying data, and the same buffer can travel through multiple protocol layers.</p>
 <p>Here's a simplified view:</p>
 <pre><code class="language-c">struct sk_buff {
@@ -416,7 +416,7 @@ skb_shared_info at skb-&gt;end:
 </code></pre>
 <p>The NIC's scatter-gather DMA reads the linear headers first, then each fragment in order — assembling the complete frame on the wire without ever copying the file data.</p>
 <hr />
-<h3 id="8-inside-tcp-sendmsg-building-tcp-segments">8. Inside <code>tcp_sendmsg()</code> — Building TCP Segments</h3>
+<h3 id="8-inside-tcp-sendmsg-building-tcp-segments">8. Inside tcp_sendmsg: Building TCP Segments</h3>
 <p><code>tcp_sendmsg()</code> is where user data gets transformed into TCP segments. It's surprisingly complex because it has to juggle connection state, memory limits, segmentation, and transmission decisions all at once.</p>
 <h4 id="step-1-verify-connection-state">Step 1: Verify connection state</h4>
 <p>Before doing anything, TCP needs to confirm the connection is usable:</p>
@@ -561,7 +561,7 @@ out:
 <pre><code class="language-c">tcp_push(sk, flags, mss, tcp_sk(sk)-&gt;nonagle, ...);
 </code></pre>
 <p>This function checks congestion window limits, pacing, and other flow control state before calling <code>tcp_write_xmit()</code> to actually send packets. But transmission isn't guaranteed — if the congestion window is full, segments stay queued until ACKs arrive.</p>
-<h3 id="9-inside-tcp-push-batching-and-transmission-decisions">9. Inside <code>tcp_push()</code> — Batching and Transmission Decisions</h3>
+<h3 id="9-inside-tcp-push-batching-and-transmission-decisions">9. Inside tcp_push: Batching and Transmission Decisions</h3>
 <p>Not every <code>write()</code> triggers immediate transmission. TCP uses several mechanisms to batch small writes into larger, more efficient segments. Understanding these is key to understanding what <code>tcp_push()</code> actually checks.</p>
 <h4 id="nagles-algorithm-enabled-by-default">Nagle's Algorithm (enabled by default)</h4>
 <ul>
@@ -618,7 +618,7 @@ setsockopt(fd, IPPROTO_TCP, TCP_CORK, &amp;zero, sizeof(zero));
 // else: data stays queued, waiting for ACK or more data
 </code></pre>
 <hr />
-<h3 id="10-from-tcp-to-the-wire-the-transmit-path">10. From TCP to the Wire — The Transmit Path</h3>
+<h3 id="10-from-tcp-to-the-wire-the-transmit-path">10. From TCP to the Wire: The Transmit Path</h3>
 <p>Once <code>tcp_push()</code> decides it's okay to send, the packet begins its journey down through the network stack to the NIC.</p>
 <h4 id="tcp-write-xmit-send-segments-within-congestion-window"><code>tcp_write_xmit()</code> — Send segments within congestion window</h4>
 <p>This function iterates over queued segments and transmits what the congestion window allows:</p>
