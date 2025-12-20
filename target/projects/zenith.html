@@ -45,15 +45,15 @@
         <div class="row">
     <div class="col-md-8 offset-md-2">
         <h1>Zenith</h1>
-        <h2>Introduction</h2>
+        <h2 id="introduction">Introduction</h2>
 <p>In the era of dynamic web applications, static site generators (SSGs) have regained popularity for their simplicity, speed, and security. This blog post explores my journey in building a custom static site generator using C++, designed to power this very website. Unlike popular tools like Jekyll or Hugo, this project offers a lightweight, hands-on approach to generating static HTML pages from Markdown files, with support for themes, tags, and RSS feeds.</p>
-<h2>Why C++?</h2>
+<h2 id="why-c">Why C++?</h2>
 <p>Choosing C++ for an SSG might seem unconventional, given the dominance of languages like Python or JavaScript. However, C++ brings unique advantages:</p>
 <ol>
 <li><strong>Performance</strong>: Fast compilation and generation, ideal for large sites.</li>
 <li><strong>Learning</strong>: A personal challenge to leverage C++ for a web-related task.</li>
 </ol>
-<h2>Project Overview</h2>
+<h2 id="project-overview">Project Overview</h2>
 <p>This static site generator is a command-line tool that transforms Markdown files in a <code>content</code> directory into a <code>public</code> directory of HTML pages. Key features include:</p>
 <ol>
 <li><strong>Markdown Parsing</strong>: Converts Markdown to HTML using a custom parser.</li>
@@ -62,14 +62,14 @@
 <li><strong>Theme Switching</strong>: Supports light and dark modes, toggled via JavaScript.</li>
 <li><strong>RSS Generation</strong>: Creates an RSS feed for blog updates.</li>
 </ol>
-<h2>How It Works</h2>
+<h2 id="how-it-works">How It Works</h2>
 <ol>
 <li><strong>Parsing Markdown</strong>: The <code>MarkdownParser</code> class extracts front matter (title, date, description, tags) and converts the body to HTML.</li>
 <li><strong>Page Generation</strong>: The <code>PageGenerator</code> class loads templates, replaces placeholders, and writes output files.</li>
 <li><strong>Build Process</strong>: A <code>Makefile</code> compiles the C++ code, and a script regenerates the site on file changes.</li>
 <li><strong>Deployment</strong>: The <code>public</code> folder is served via a simple HTTP server or deployed to a host like Netlify.</li>
 </ol>
-<h3>Example Workflow</h3>
+<h3 id="example-workflow">Example Workflow</h3>
 <ol>
 <li>Add a new post: <code>content/blogs/new-post.md</code>.</li>
 <li>Run <code>./build/zenith</code> to generate <code>public/blogs/new-post.html</code>.</li>

@@ -47,11 +47,11 @@
         <h1>Behind the Scenes of Load Balancing:Uncovering the Hidden IP Translation</h1>
         <p>Setting up a load balancer for your application?? Ever wondered how a response from the backend server is routed back to the client??
 Now picture this: A user pings your service via the load balancer's IP, but the reply comes from some backend server's address instead. Boom— the client's TCP/IP stack  freaks out, thinking, &quot;Wait, that's not who I talked to!&quot; and drops the link. If you've ever wondered how networks dodge this bullet without sacrificing speed or security, stick around. We'll unpack it all, from the basics to the clever fixes, and by the end, you'll see why this stuff is fascinating.</p>
-<h2>What are Load Balancers?</h2>
+<h2 id="what-are-load-balancers">What are Load Balancers?</h2>
 <p>Before diving into the topic, let’s take a moment to revisit what load balancers are, for readers who might be unfamiliar.
 Load balancers are essentially the bouncers of the internet world—they stand between your users and your servers, spreading out incoming requests so no one machine gets slammed. Whether it's a shopping site during a flash sale or a streaming service during prime time, these tools ensure smooth sailing by distributing the load evenly. They
 can detect if a server's acting up and reroute traffic elsewhere, all while scaling up as needed.</p>
-<h2>Layer 4 vs. Layer 7:</h2>
+<h2 id="layer-4-vs-layer-7">Layer 4 vs. Layer 7:</h2>
 <p>Load balancers aren't one-size-fits-all; they operate at different &quot;layers&quot; of the network stack, which basically means they vary in how smart they are and speed.</p>
 <ul>
 <li><strong>Layer 4 Balancers (The Speed Demons)</strong>: Network load balancers (NLBs) operate at the transport layer, handling protocols like TCP and UDP. They inspect IP addresses and ports to decide where to route traffic, often relying on lightweight hashing to ensure connection consistency. In practice, most NLBs follow what’s known as the 5-tuple approach: (source IP, source port, destination IP, destination port, protocol). This tuple is hashed to determine the target backend server.This tuple is then hashed to a particular backend server. AWS's Network Load Balancer (NLB) is a prime example—perfect. No deep dives into your data; just fast forwarding.</li>
@@ -64,7 +64,7 @@ can detect if a server's acting up and reroute traffic elsewhere, all while scal
 | Best For               | High-volume, low-latency needs | Content-based routing, like APIs     |
 | Client IP Handling     | Often preserves it             | Usually masks it with translation    |
 </code></pre>
-<h2>The Core Topic: Response Packets and the IP Identity Crisis</h2>
+<h2 id="the-core-topic-response-packets-and-the-ip-identity-crisis">The Core Topic: Response Packets and the IP Identity Crisis</h2>
 <p>In a typical setup with client IP preservation (common in NLB for accurate logging and security), the client sends a request to the load balancer's VIP. The balancer forwards it to a backend server without changing the source IP, so the backend sees the real client's address. The server processes the request and crafts a response, setting its own IP as the source and the client's IP as the destination.
 If this response were sent directly into the network, it would bypass the balancer, leading to asymmetric routing. More critically, the client—having initiated the connection to the VIP—expects the response's source IP to match that VIP. A packet arriving from the backend's IP instead? The TCP stack flags it as invalid, potentially resetting the connection.</p>
 <pre><code class="language-sql">Client
@@ -80,7 +80,7 @@ Client  &lt;-- (Response comes from Backend IP instead of VIP ❌)
 
 </code></pre>
 <p>So, networks must ensure responses appear to come from the balancer, maintaining symmetry and IP consistency. But how? Enter traditional techniques like Source Network Address Translation (SNAT) and Direct Server Return (DSR), before we get to AWS's advanced solution.</p>
-<h3>Source Network Address Translation (SNAT)</h3>
+<h3 id="source-network-address-translation-snat">Source Network Address Translation (SNAT)</h3>
 <p>SNAT is the go-to for simplicity. Here's how it rolls: When the load balancer forwards a request to the backend, it rewrites the source IP from the client's to its own VIP. The backend thinks the request came from the balancer and responds accordingly—to the VIP. The balancer then reverses the translation, sending the response back to the client with the VIP as the source IP.</p>
 <pre><code class="language-sql">Request Path:
 
@@ -106,9 +106,9 @@ Client (sees src=VIP, dest=C1 ✅ )
 <p>Pros: Easy setup, works anywhere, handles stateful stuff like sessions beautifully.
 Cons: Backend loses the original client IP, so say goodbye to accurate geo-tracking or per-user logs without extra headers.
 When to use it: Pretty much always for Layer 7 balancers or when you don't need client IP visibility on the backend. It's cloud-friendly and doesn't care about network topology—great for distributed setups where servers are scattered.</p>
-<h3>Direct Server Return (DSR)</h3>
+<h3 id="direct-server-return-dsr">Direct Server Return (DSR)</h3>
 <p>For performance-focused setups, DSR preserves the client IP on the inbound path. The load balancer forwards requests without SNAT, but the backend is configured with the VIP on a loopback interface. When responding, the server spoofs the VIP as its source IP, sending packets directly to the client—bypassing the balancer on the return path. This reduces load on the balancer, boosting throughput for bandwidth-heavy apps. The client sees the expected VIP as the source, avoiding disconnection. However, it requires each backend server to have the LB's VIP configured as a loopback address.</p>
-<h4>A deep dive into DSR using an example</h4>
+<h4 id="a-deep-dive-into-dsr-using-an-example">A deep dive into DSR using an example</h4>
 <ul>
 <li>The load balancer receives a client request destined for its Virtual IP (VIP).</li>
 <li>It forwards the request to a backend server without changing the IP headers (no SNAT or DNAT)—preserving the original source (client IP) and destination (VIP).</li>
@@ -116,7 +116,7 @@ When to use it: Pretty much always for Layer 7 balancers or when you don't need 
 <li>The load balancer does MAT (Mac Address Translation) to have the request routed to a specific backend server</li>
 <li>The backend processes the request and sends the response directly to the client, spoofing the source IP as the VIP (so the client sees the expected IP and doesn't drop the connection).</li>
 </ul>
-<h5>Where MAC Address Translation Comes In</h5>
+<h5 id="where-mac-address-translation-comes-in">Where MAC Address Translation Comes In</h5>
 <p>MAC addresses operate at Layer 2 (Data Link layer) and are only relevant within the same local network segment (e.g., a VLAN or subnet). In DSR, the key assumption is that the load balancer and backend servers are on the same Layer 2 network (no routing hop between them). Here's why and how MAT is involved:</p>
 <ol>
 <li>Inbound Path (Client → Load Balancer → Backend):</li>
@@ -173,9 +173,9 @@ Direct to Client (bypasses LB)
 Client (sees src=VIP ✅)
 
 </code></pre>
-<h3>AWS Hyperplane</h3>
+<h3 id="aws-hyperplane">AWS Hyperplane</h3>
 <p>AWS didn't just build load balancers; they engineered an entire distributed system to handle networking at hyperscale. At the heart of AWS's Network Load Balancer (NLB) is Hyperplane—a sophisticated, software-defined networking (SDN) subsystem integrated into Amazon VPC. It's not a single device but a distributed packet-forwarding engine running on fleets of EC2 instances across Availability Zones, powering services like NLB, NAT Gateway, and even Lambda VPC networking.</p>
-<h4>How Hyperplane Works: A Deep Dive</h4>
+<h4 id="how-hyperplane-works-a-deep-dive">How Hyperplane Works: A Deep Dive</h4>
 <p>Hyperplane creates the illusion of a traditional network while operating in a fully virtualized, distributed environment. Here's the step-by-step magic, focusing on solving the IP mismatch:</p>
 <ol>
 <li>
@@ -255,7 +255,7 @@ Backend Server (src=Backend, dst=C1)
    v
 Client (sees src=VIP, dest=C1 ✅)
 </code></pre>
-<h2>Conclusion</h2>
+<h2 id="conclusion">Conclusion</h2>
 <p>We've gone from &quot;What's a load balancer?&quot; to cracking the response-routing riddle. Whether you go with SNAT for ease, DSR for raw speed (but only in tight-knit networks), or Hyperplane for cloud elegance, the goal's the same: Keep those connections alive and kicking. Next time you're architecting a system, think about this early—it'll save you headaches down the line :).</p>
 
     </div>

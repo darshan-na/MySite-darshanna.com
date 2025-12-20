@@ -47,9 +47,9 @@
         <h1>Modifying Private Variables of a Struct in Go Using unsafe and reflect</h1>
         <p>In Go, struct fields can be private (unexported) or public (exported). Unexported fields begin with a lowercase letter and are meant to be inaccessible outside the package they are defined in. However, by using the <code>reflect</code> and <code>unsafe</code> packages, you can bypass these restrictions. While this approach can be useful for testing or debugging, it should be used sparingly and responsibly as it breaks encapsulation and can lead to unpredictable behavior.</p>
 <p>In this blog, we’ll explore how to modify private variables of a struct using <code>unsafe</code> and <code>reflect</code>. We’ll also dive into the internals of how these packages work and provide clear examples, including memory layout details and the use of <code>unsafe.NewAt</code>.</p>
-<h1>1. Understanding Struct Memory Layout</h1>
+<h1 id="1-understanding-struct-memory-layout">1. Understanding Struct Memory Layout</h1>
 <p>In Go, a struct is a contiguous block of memory where its fields are laid out sequentially. Each field has a memory offset from the start of the struct. Exported and unexported fields are treated the same in memory — the difference is purely at the language level enforced by the compiler.</p>
-<h2>Example Struct</h2>
+<h2 id="example-struct">Example Struct</h2>
 <pre><code class="language-go">    package main
 
     type Example struct {
@@ -62,7 +62,7 @@
     | privateField (int)    |
 </code></pre>
 <p>Even though <code>privateField</code> is unexported, its data is still present in memory.</p>
-<h2>Memory Layout with Addresses</h2>
+<h2 id="memory-layout-with-addresses">Memory Layout with Addresses</h2>
 <p>To better understand how structs are stored in memory, consider the following:</p>
 <pre><code class="language-go">    package main
 
@@ -87,18 +87,18 @@
         fmt.Printf(&quot;Address of privateField: %p\n&quot;, unsafe.Pointer(&amp;ex.privateField))
     }
 </code></pre>
-<h2>Output</h2>
+<h2 id="output">Output</h2>
 <pre><code class="language-go">    Struct memory layout:
     Address of publicField:  0xc000014070
     Address of privateField: 0xc000014080
 </code></pre>
 <p>Here, the fields are laid out sequentially, but there may be padding between them to satisfy alignment requirements.</p>
-<h1>2. The reflect Package</h1>
+<h1 id="2-the-reflect-package">2. The reflect Package</h1>
 <p>The <code>reflect</code> package in Go provides the ability to inspect and manipulate the fields of a struct at runtime. However, it enforces visibility rules—unexported fields cannot be accessed directly. This restriction can be bypassed by pairing <code>reflect</code> with <code>unsafe</code>.</p>
 <p>Key components of <code>reflect</code> we’ll use:</p>
 <p><code>reflect.Value</code>: Represents the value of a Go variable.
 <code>reflect.StructField</code>: Describes a struct field, including its offset.</p>
-<h2>Example: Inspecting Private Fields</h2>
+<h2 id="example-inspecting-private-fields">Example: Inspecting Private Fields</h2>
 <pre><code class="language-go">    package main
 
     import (
@@ -133,7 +133,7 @@
     Field: privateField, Value: 42, Exported: false
 </code></pre>
 <p>While we can read <code>privateField</code>, modifying it will result in a panic unless we use <code>unsafe</code>.</p>
-<h1>3. The unsafe Package</h1>
+<h1 id="3-the-unsafe-package">3. The unsafe Package</h1>
 <p>The <code>unsafe</code> package allows you to perform low-level memory operations. It provides tools to:</p>
 <p>Obtain the memory address of a variable.
 Convert between types without type safety.
@@ -142,9 +142,9 @@ Key types and functions:</p>
 <p><code>unsafe.Pointer</code>: A generic pointer type.
 <code>uintptr</code>: An integer type that can hold pointer values.
 <code>unsafe.NewAt</code>: Constructs a pointer to a value at a specific memory address.</p>
-<h1>4. Combining unsafe and reflect to Modify Private Fields</h1>
+<h1 id="4-combining-unsafe-and-reflect-to-modify-private-fields">4. Combining unsafe and reflect to Modify Private Fields</h1>
 <p>Using <code>reflect</code>, we can obtain the memory offset of a struct field. Then, using <code>unsafe.Pointer</code>, we can calculate the field’s address and modify its value.</p>
-<h2>Step-by-Step Process</h2>
+<h2 id="step-by-step-process">Step-by-Step Process</h2>
 <ol>
 <li>Obtain a <code>reflect.Value</code> of the struct.</li>
 <li>Use <code>reflect.Value.Field</code> to get a <code>reflect.Value</code> of the private field.</li>
@@ -152,7 +152,7 @@ Key types and functions:</p>
 <li>If not, use the <code>UnsafeAddr</code> method to obtain the memory address of the field.</li>
 <li>Convert the address to an <code>unsafe.Pointer</code> and modify the value.</li>
 </ol>
-<h2>Code Example</h2>
+<h2 id="code-example">Code Example</h2>
 <pre><code class="language-go">    package main
     import (
     &quot;fmt&quot;
@@ -190,23 +190,23 @@ Key types and functions:</p>
     }
 
 </code></pre>
-<h2>Output</h2>
+<h2 id="output">Output</h2>
 <pre><code class="language-go">    Before modification: {PublicField:Hello privateField:42}
     After modification: {PublicField:Updated privateField:99}
 </code></pre>
 <p>Here, <code>reflect.NewAt</code> creates a pointer to the memory location of each field, allowing us to modify unexported fields safely.</p>
-<h1>5. Internals of reflect and unsafe</h1>
-<h2>How <code>reflect</code> Works</h2>
+<h1 id="5-internals-of-reflect-and-unsafe">5. Internals of reflect and unsafe</h1>
+<h2 id="how-reflect-works">How <code>reflect</code> Works</h2>
 <ul>
 <li><code>reflect.Value</code> internally stores the type and a pointer to the data.</li>
 <li>For structs, reflect.Value.Field uses the memory offset of the field to compute its address.</li>
 </ul>
-<h2>How <code>unsafe</code> Works</h2>
+<h2 id="how-unsafe-works">How <code>unsafe</code> Works</h2>
 <ul>
 <li><code>unsafe.Pointer</code> allows you to treat memory addresses as arbitrary types.</li>
 <li>By combining unsafe.Pointer with a known type, you can read or write raw memory.</li>
 </ul>
-<h2>Example: Memory Layout with Padding</h2>
+<h2 id="example-memory-layout-with-padding">Example: Memory Layout with Padding</h2>
 <p>Consider this struct:</p>
 <pre><code class="language-go">    type Example struct {
         A int32
@@ -217,7 +217,7 @@ Key types and functions:</p>
 <pre><code class="language-go">    | A (int32) | Padding (4 bytes) | B (int64) |
 </code></pre>
 <p>The padding ensures B is aligned to an 8-byte boundary, which is required for <code>int64</code>.</p>
-<h1>6. Caveats and Risks</h1>
+<h1 id="6-caveats-and-risks">6. Caveats and Risks</h1>
 <ol>
 <li><strong>Breaks Encapsulation</strong>:
 <ul>
@@ -230,7 +230,7 @@ Key types and functions:</p>
 </ul>
 </li>
 </ol>
-<h1>7. Conclusion</h1>
+<h1 id="7-conclusion">7. Conclusion</h1>
 <p>Using <code>unsafe</code> and <code>reflect</code>, you can access and modify private fields in Go structs. While this is a powerful capability, it comes with significant risks and should only be used when absolutely necessary. Always prefer idiomatic Go practices and reserve these techniques for cases where no other solutions exist.</p>
 
     </div>

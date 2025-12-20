@@ -54,13 +54,13 @@
    </figcaption>
 </figure>
 <p>The Go runtime scheduler is a sophisticated piece of software that orchestrates the execution of goroutines. Its design draws inspiration from both operating system schedulers and user-level thread libraries, combining the best features of both. This deep dive will explore the internal workings of the Go runtime scheduler in detail, complete with practical examples.</p>
-<h2>Key Components of the Scheduler</h2>
+<h2 id="key-components-of-the-scheduler">Key Components of the Scheduler</h2>
 <ol>
 <li><strong>Goroutines (G)</strong>: Goroutines are lightweight threads managed by the Go runtime. Each goroutine has its own stack, which starts small and grows as needed. This allows the Go runtime to manage thousands of goroutines efficiently.</li>
 <li><strong>Processors (P)</strong>: Processors are logical entities that represent the resources required to execute goroutines. The number of processors is determined by the GOMAXPROCS variable, which defaults to the number of CPU cores available.</li>
 <li><strong>Machine Threads (M)</strong>: Machine threads are OS threads that execute goroutines. The Go runtime maps goroutines onto these threads, but there are generally fewer threads than goroutines.</li>
 </ol>
-<h2>Scheduler Design and Operation</h2>
+<h2 id="scheduler-design-and-operation">Scheduler Design and Operation</h2>
 <p>The scheduler’s design revolves around the management of these three entities (G, P, M) to ensure efficient execution of goroutines. Here’s a closer look at its operation:</p>
 <ol>
 <li><strong>Work Stealing</strong>: Each processor (P) maintains a local work queue of runnable goroutines. When a processor’s work queue is empty, it can steal goroutines from the work queues of other processors. This dynamic work distribution helps balance the load across multiple CPUs.</li>
@@ -95,7 +95,7 @@ Let’s start with a basic example of creating and running goroutines:</p>
         time.Sleep(1 * time.Second)  // Give the goroutine time to run
     }
 </code></pre>
-<h2>Detailed Scheduler Operation</h2>
+<h2 id="detailed-scheduler-operation">Detailed Scheduler Operation</h2>
 <ol>
 <li><strong>Initialization</strong>: The scheduler initializes the GOMAXPROCS (lets say 2) number of processors (P) based on the available CPU cores or the value set by the user. It also creates an initial machine thread (M) to start execution.</li>
 <li><strong>Goroutine Creation</strong>: When a new goroutine is created using the go keyword, the runtime allocates a new goroutine (G) structure, initializes its stack, and places it in the local work queue of the current processor (P).</li>
@@ -163,19 +163,19 @@ Let’s start with a basic example of creating and running goroutines:</p>
     Shows how the Go scheduler handles goroutines with blocking operation
   </figcaption>
 </figure>
-<h2>Advanced Features</h2>
+<h2 id="advanced-features">Advanced Features</h2>
 <ol>
 <li><strong>Spinning and Parking</strong>: To avoid excessive thread creation, the runtime uses a technique called “spinning” where idle machine threads (M) spin for a short period, hoping new work will arrive. If no work arrives, the thread is parked (blocked) and later reactivated when work becomes available.</li>
 <li><strong>Sysmon</strong>: The runtime includes a system monitor (sysmon) that periodically wakes up to perform housekeeping tasks, such as preemption, monitoring goroutine states, and handling timers.</li>
 <li><strong>Timers and Network Polling</strong>: The scheduler integrates with a timer system to handle timed operations efficiently. It also includes a network poller to manage network I/O, allowing goroutines to block on network operations without tying up machine threads.</li>
 </ol>
-<h2>Performance Considerations</h2>
+<h2 id="performance-considerations">Performance Considerations</h2>
 <ol>
 <li><strong>Efficient Context Switching</strong>: The lightweight nature of goroutines and the scheduler’s ability to efficiently manage them results in low overhead for context switching compared to traditional threads.</li>
 <li><strong>Scalability</strong>: The work-stealing mechanism and dynamic load balancing allow Go programs to scale efficiently across multiple CPU cores, making it well-suited for concurrent applications.</li>
 <li><strong>Responsiveness</strong>: Preemption and efficient handling of blocking operations ensure that Go applications remain responsive, even under heavy workloads.</li>
 </ol>
-<h2>Conclusion</h2>
+<h2 id="conclusion">Conclusion</h2>
 <p>The Go runtime scheduler is a powerful and efficient system for managing concurrency. Its design, which includes work stealing, preemption, and efficient handling of blocking operations, allows Go to support massive concurrency with minimal overhead.In summary, Go’s scheduler <strong>multiplexes</strong> a large number of gorountines onto a smaller number of OS threads.This is know as the <strong>M:N model</strong> (M goroutines are modeled onto N os threads).By understanding the internals of the scheduler, developers can better leverage its capabilities to build high-performance, scalable applications.</p>
 <p>Thank you for exploring the intricacies of the Go runtime scheduler with me. Stay tuned for our next dive into another fascinating topic.Until then, keep pushing the boundaries of what’s possible!</p>
 

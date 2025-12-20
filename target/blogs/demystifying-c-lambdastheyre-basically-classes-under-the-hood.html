@@ -46,7 +46,7 @@
     <div class="col-md-8 offset-md-2">
         <h1>Demystifying C++ Lambdas:They’re Basically Classes Under the Hood</h1>
         <p>Hey there!! If you've been messing around with C++11 or later, you've likely used lambda functions. They're super handy for writing quick, inline functions without all the boilerplate of regular functions or functors. While tinkering on a side project, I hit a wall when I couldn't modify a variable captured by value using <code>[=]</code>. This blog dives into my journey to understand why that happened. <strong>Spoiler alter</strong>: Under the covers, the compiler turns them into classes. Yeah, you heard that right, actual classes!!!!.</p>
-<h2>A Quick Refresher: What Are Lambdas in C++?</h2>
+<h2 id="a-quick-refresher-what-are-lambdas-in-c">A Quick Refresher: What Are Lambdas in C++?</h2>
 <p>Before we get into the internals, let’s recall what a lambda looks like. Introduced in C++11, a lambda expression is an <strong>anonymous</strong> function object that can capture variables from its surrounding scope. The basic syntax is:</p>
 <pre><code class="language-cpp">    [ captures ] ( parameters ) specifiers -&gt; return_type { body }
 </code></pre>
@@ -57,11 +57,11 @@
 <li>Return Type: Trailing return type (optional; compiler deduces if omitted).</li>
 <li>Body: The code to execute.</li>
 </ul>
-<h3>Example</h3>
+<h3 id="example">Example</h3>
 <pre><code class="language-cpp">    auto add = [](int a, int b) { return a + b; };
     std::cout &lt;&lt; add(3, 4);  // Outputs: 7
 </code></pre>
-<h2>Lambdas as Compiler-Generated Classes</h2>
+<h2 id="lambdas-as-compiler-generated-classes">Lambdas as Compiler-Generated Classes</h2>
 <p>At compile time, the C++ compiler translates your lambda into an unnamed class. This class:</p>
 <ol>
 <li><strong>Has Data Members for Captures</strong>: Each captured variable becomes a private member variable in the class.</li>
@@ -69,7 +69,7 @@
 <li><strong>May Inherit or Use Templates</strong>: For generic lambdas or other features.</li>
 <li><strong>Is Unique Per Lambda</strong>: Each lambda expression generates its own type, even if they look identical.</li>
 </ol>
-<h3>Examples</h3>
+<h3 id="examples">Examples</h3>
 <ol>
 <li>A simple lamda function to compute the product of two numbers</li>
 </ol>
@@ -173,7 +173,7 @@ int main()
 }
 </code></pre>
 <p>It can be seen that the parameter z of type auto is deduced to the <strong>template type parameter T</strong>.</p>
-<h3>The Main Topic: The Modification Error</h3>
+<h3 id="the-main-topic-the-modification-error">The Main Topic: The Modification Error</h3>
 <p>This is where it gets interesting, and honestly, the heart of why understanding the class model matters. When you capture by value ([=] or [var]), the compiler copies the variable into a class member. But because operator() is const by default, that member is treated as read-only inside the lambda body. Trying to modify it? Compiler says no.
 Let's take the same example of multiplying two numbers.</p>
 <pre><code class="language-cpp">int main()
@@ -260,7 +260,7 @@ int main()
 }
 </code></pre>
 <p>Boom, it works. You're modifying the copy inside the lambda's &quot;object,&quot; not the original variable.</p>
-<h2>Takeaways</h2>
+<h2 id="takeaways">Takeaways</h2>
 <ul>
 <li>Mixing: [=] with mutable lets you tweak all by-value copies.</li>
 <li>mutable only affects by-value captures. By-reference captures ([&amp;]) are always modifiable because they're refs/pointers to the original – no const issue there (you are not modifying the actual reference).</li>

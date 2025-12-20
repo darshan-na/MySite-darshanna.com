@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Navigating the Linux Kernel Network Stack:The Packet Read Path</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    
+    <!-- Highlight.js stylesheet (Atom One Dark theme) -->
+    <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+
+    <!-- Atom One Light -->
+  <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-light.min.css" disabled>
+
+    <!-- Highlight.js library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    <!-- Enable auto-detection -->
+    <script>hljs.highlightAll();</script>
+
+    <link href="/assets/css/styles.css" rel="stylesheet">
+    <link rel="icon" type="image/x-icon" href="/images/dna2.ico">
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg">
+        <div class="container">
+            <a class="navbar-brand" href="/">Darshan N A</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav ms-auto">
+                    <li class="nav-item"><a class="nav-link" href="/index.html">About</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/projects/index.html">Projects</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/blogs/index.html">Blogs</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/rss.xml">RSS</a></li>
+                    <li class="nav-item">
+                        <a class="nav-link theme-toggle" id="theme-toggle" href="#" title="Toggle theme">🔆</a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+    <div class="container mt-5">
+        <div class="row">
+    <div class="col-md-8 offset-md-2">
+        <h1>Navigating the Linux Kernel Network Stack:The Packet Read Path</h1>
+        <p>In Part 1 of this series, we walked through how a call to <code>socket.Write()</code> eventually results in a packet being transmitted — the write (TX) path.</p>
+<p>In this part, we'll explore the other side: what happens when the system receives a packet — the read (RX) path. We'll trace a packet's journey from the moment it hits the NIC all the way up to the application layer.</p>
+<p>Here's the high-level flow we'll cover:</p>
+<pre><code>NIC → DMA → Driver (NAPI) → sk_buff → L2 → ip_rcv → tcp_v4_rcv → Socket → Application
+</code></pre>
+<hr />
+<h2 id="table-of-contents">Table of Contents</h2>
+<ol>
+<li><a href="#1-the-nic-receives-the-packet">The NIC Receives the Packet</a></li>
+<li><a href="#2-interrupts-and-napi-how-the-kernel-knows-theres-work-to-do">Interrupts and NAPI: How the Kernel Knows There's Work to Do</a></li>
+<li><a href="#3-the-ring-buffer-where-packets-land">The Ring Buffer: Where Packets Land</a></li>
+<li><a href="#4-the-napi-poll-loop-processing-packets">The NAPI Poll Loop: Processing Packets</a></li>
+<li><a href="#5-layer-2-processing-parsing-the-ethernet-header">Layer 2 Processing: Parsing the Ethernet Header</a></li>
+<li><a href="#6-gro-coalescing-packets-for-efficiency">GRO: Coalescing Packets for Efficiency</a></li>
+<li><a href="#7-protocol-dispatch-entering-the-network-stack">Protocol Dispatch: Entering the Network Stack</a></li>
+<li><a href="#8-ip-layer-validation-and-routing">IP Layer: Validation and Routing</a></li>
+<li><a href="#9-tcp-layer-connection-lookup-and-state-machine">TCP Layer: Connection Lookup and State Machine</a></li>
+<li><a href="#10-udp-the-simple-case">UDP: The Simple Case</a></li>
+<li><a href="#11-the-socket-layer-where-kernel-meets-userspace">The Socket Layer: Where Kernel Meets Userspace</a></li>
+<li><a href="#12-putting-it-all-together">Putting It All Together</a></li>
+</ol>
+<hr />
+<h2 id="1-the-nic-receives-the-packet">1. The NIC Receives the Packet</h2>
+<p>When a packet arrives at the NIC, the hardware performs some quick sanity checks before bothering the CPU:</p>
+<p><strong>Ethernet FCS (Frame Check Sequence)</strong></p>
+<p>Every Ethernet frame ends with a 32-bit CRC. The NIC recomputes this CRC over the received frame and compares it with the FCS field. If they don't match, the packet is silently dropped — no point wasting CPU cycles on corrupted data.</p>
+<p><strong>Frame Length Validation</strong></p>
+<p>The NIC verifies the frame isn't too short (minimum 64 bytes) or too long (typically 1518 bytes, or more for jumbo frames).</p>
+<p><strong>MAC Address Filtering</strong></p>
+<p>The NIC checks if the destination MAC address matches its own (or is a broadcast/multicast address it's listening to). Packets destined for other hosts are dropped.</p>
+<p><strong>Checksum Offloading</strong> (optional)</p>
+<p>Modern NICs can verify IP/TCP/UDP checksums in hardware. When enabled, instead of making the kernel recalculate these checksums, the NIC either:</p>
+<ul>
+<li>Marks the packet as <code>CHECKSUM_UNNECESSARY</code> (telling the kernel &quot;I've already verified this&quot;), or</li>
+<li>Zeroes out the checksum field and sets metadata indicating verification passed</li>
+</ul>
+<p>Once these checks pass, the NIC uses DMA to copy the packet data directly into system memory — specifically, into buffers that the driver has pre-allocated and registered with the NIC.</p>
+<hr />
+<h2 id="2-interrupts-and-napi-how-the-kernel-knows-theres-work-to-do">2. Interrupts and NAPI: How the Kernel Knows There's Work to Do</h2>
+<p>The classic approach to handling incoming packets would be: NIC receives packet → triggers interrupt → kernel handles packet. Simple, but terrible for performance. At 10 Gbps, you could be processing millions of packets per second. If each packet triggers an interrupt and context switch, the CPU spends more time handling interrupts than actually processing packets.</p>
+<p>This is where <strong>NAPI (New API)</strong> comes in. It's a hybrid interrupt/polling mechanism that gives you the best of both worlds:</p>
+<ol>
+<li><strong>Initial interrupt</strong>: When the first packet arrives, the NIC triggers a hardware interrupt (IRQ)</li>
+<li><strong>Disable further interrupts</strong>: The driver's IRQ handler immediately disables interrupts from this NIC and schedules a NAPI poll</li>
+<li><strong>Polling mode</strong>: The <code>napi_poll()</code> function runs in softirq context, pulling packets from the NIC's buffer in batches (typically up to 64 packets at a time)</li>
+<li><strong>Budget-based processing</strong>: The poll function processes packets until either the budget is exhausted or no more packets are available. If the budget is exhausted, the kernel reschedules the poll in a ksoftirqd (a per-CPU kernel thread)</li>
+<li><strong>Re-enable interrupts</strong>: Only after all the packets in the buffer are processed, NAPI re-enables interrupts and waits for the next batch</li>
+</ol>
+<p>The key insight is that under high load, we stay in polling mode — processing packets as fast as they arrive without interrupt overhead. Under low load, we fall back to interrupt-driven mode to avoid wasting CPU cycles polling an empty queue.</p>
+<hr />
+<h2 id="3-the-ring-buffer-where-packets-land">3. The Ring Buffer: Where Packets Land</h2>
+<p>Before we look at the driver code, we need to understand where these packets actually end up.</p>
+<p>The driver maintains a <strong>ring buffer</strong> (also called a descriptor ring) shared with the NIC. Think of it as a circular array where:</p>
+<ul>
+<li>Each entry is a <strong>descriptor</strong> that points to a memory buffer</li>
+<li>The NIC writes incoming packet data into these buffers via DMA</li>
+<li>The driver reads from the ring and hands packets up the stack</li>
+</ul>
+<p>Here are the key data structures:</p>
+<pre><code class="language-c">struct rx_desc {
+    dma_addr_t dma_addr;  // physical address where NIC writes
+    u16        length;    // bytes written by NIC 
+    u16        status;    // completion flags: DD (done), EOP (end of packet), errors
+};
+
+struct rx_buffer {
+    struct page *page;     // backing memory page
+    u16          offset;   // offset within the page
+};
+</code></pre>
+<p>The driver pre-allocates memory pages and maps them for DMA, then fills the descriptor ring with pointers to these buffers. The NIC knows exactly where to write incoming packet data without any CPU involvement.</p>
+<hr />
+<h2 id="4-the-napi-poll-loop-processing-packets">4. The NAPI Poll Loop: Processing Packets</h2>
+<p>Now let's look at what happens when <code>napi_poll()</code> runs. This is where the driver reads completed descriptors and builds <code>sk_buff</code> structures for the kernel.</p>
+<h3 id="refilling-the-ring">Refilling the ring</h3>
+<p>First, here's how the driver keeps the ring buffer topped up with fresh buffers:</p>
+<pre><code class="language-c">#define RX_BUF_SIZE 2048
+#define PAGE_SIZE   4096
+
+void rx_refill(struct rx_ring *ring)
+{
+    static struct page *cur_page = NULL;
+    static u16 cur_offset = 0;
+
+    while (ring-&gt;free_descs) {
+        u16 i = ring-&gt;next_to_use;
+        struct rx_buffer *buf = &amp;ring-&gt;buf[i];
+        struct rx_desc   *desc = &amp;ring-&gt;desc[i];
+
+        /* Allocate a new page only when needed */
+        if (!cur_page || cur_offset + RX_BUF_SIZE &gt; PAGE_SIZE) {
+            cur_page = alloc_page(GFP_ATOMIC);
+            cur_offset = 0;
+        }
+
+        /* Associate this descriptor with a slice of the page */
+        buf-&gt;page   = cur_page;
+        buf-&gt;offset = cur_offset;
+
+        /* Map that slice for DMA */
+        desc-&gt;dma_addr = dma_map_page(dev, cur_page, cur_offset,
+                                       RX_BUF_SIZE, DMA_FROM_DEVICE);
+
+        /* Hand descriptor ownership to NIC */
+        desc-&gt;status = 0;
+
+        /* Advance to next slice in the page */
+        cur_offset += RX_BUF_SIZE;
+
+        ring-&gt;next_to_use = (i + 1) % ring-&gt;size;
+        ring-&gt;free_descs--;
+    }
+}
+</code></pre>
+<p>Notice how we pack two 2KB buffers into a single 4KB page.</p>
+<h3 id="the-main-poll-function">The main poll function</h3>
+<p>Here's the heart of packet reception:</p>
+<pre><code class="language-c">int rx_napi_poll(struct napi_struct *napi, int budget)
+{
+    struct rx_ring *ring = container_of(napi, struct rx_ring, napi);
+    int work_done = 0;
+
+    while (work_done &lt; budget) {
+        struct sk_buff *skb = NULL;
+        int frag_idx = 0;
+
+        /* Inner loop: assemble one complete packet (may span multiple descriptors) */
+        while (1) {
+            u16 i = ring-&gt;next_to_clean;
+            struct rx_desc   *desc = &amp;ring-&gt;desc[i];
+            struct rx_buffer *buf  = &amp;ring-&gt;buf[i];
+
+            /* Check if NIC has finished writing to this descriptor */
+            if (!(desc-&gt;status &amp; RX_DESC_DONE))
+                goto out;
+
+            /* Unmap the buffer - NIC is done with it */
+            dma_unmap_page(dev, desc-&gt;dma_addr, RX_BUF_SIZE, DMA_FROM_DEVICE);
+
+            if (!skb) {
+                /* First fragment: create the sk_buff */
+                skb = build_skb(page_address(buf-&gt;page), PAGE_SIZE);
+                skb_reserve(skb, buf-&gt;offset);
+                skb_put(skb, desc-&gt;length);
+            } else {
+                /* Additional fragment: add to existing sk_buff */
+                skb_add_rx_frag(skb, frag_idx++, buf-&gt;page,
+                                buf-&gt;offset, desc-&gt;length, PAGE_SIZE);
+            }
+
+            ring-&gt;next_to_clean = (i + 1) % ring-&gt;size;
+            ring-&gt;free_descs++;
+
+            /* Is this the last fragment of the packet? */
+            if (desc-&gt;status &amp; RX_DESC_EOP)
+                break;
+        }
+
+        /* L2 processing: extract Ethernet header info */
+        skb-&gt;protocol = eth_type_trans(skb, netdev);
+
+        /* Pass to GRO for potential coalescing, then up the stack */
+        napi_gro_receive(napi, skb);
+
+        work_done++;
+    }
+
+out:
+    if (work_done)
+        rx_refill(ring);
+
+    return work_done;
+}
+</code></pre>
+<p>A few things worth noting:</p>
+<ul>
+<li><strong>No data copying</strong>: The <code>sk_buff</code> points directly to the DMA buffer. We're just moving pointers around.</li>
+<li><strong>Jumbo frames</strong>: Large packets may span multiple descriptors. The inner loop assembles all fragments into one <code>sk_buff</code>.</li>
+<li><strong>Descriptor ownership</strong>: The <code>RX_DESC_DONE</code> flag tells us the NIC has finished writing. Until that flag is set, we can't touch the buffer(prevents concurrent read/write).</li>
+</ul>
+<hr />
+<h2 id="5-layer-2-processing-parsing-the-ethernet-header">5. Layer 2 Processing: Parsing the Ethernet Header</h2>
+<p>Once the driver has an <code>sk_buff</code> with raw packet data, it calls <code>eth_type_trans()</code> to extract Ethernet header information:</p>
+<pre><code class="language-c">__be16 eth_type_trans(struct sk_buff *skb, struct net_device *dev)
+{
+    struct ethhdr *eth = (struct ethhdr *)skb-&gt;data;
+
+    /* Record where the MAC header starts */
+    skb-&gt;mac_header = skb-&gt;data;
+
+    /* Network header starts right after Ethernet header */
+    skb-&gt;network_header = skb-&gt;data + sizeof(struct ethhdr);
+
+    /* Advance data pointer past the Ethernet header */
+    skb-&gt;data += sizeof(struct ethhdr);
+
+    /* Extract the protocol (IPv4, IPv6, ARP, etc.) */
+    skb-&gt;protocol = eth-&gt;h_proto;
+
+    /* Remember which device received this */
+    skb-&gt;dev = dev;
+
+    /* Classify packet type based on destination MAC */
+    if (is_multicast_ether_addr(eth-&gt;h_dest))
+        skb-&gt;pkt_type = PACKET_MULTICAST;
+    else if (is_broadcast_ether_addr(eth-&gt;h_dest))
+        skb-&gt;pkt_type = PACKET_BROADCAST;
+    else
+        skb-&gt;pkt_type = PACKET_HOST;
+
+    return skb-&gt;protocol;
+}
+</code></pre>
+<p>After this function returns, <code>skb-&gt;data</code> points to the IP header (or whatever protocol is encapsulated), and <code>skb-&gt;protocol</code> tells us which protocol handler should process it.</p>
+<hr />
+<h2 id="6-gro-coalescing-packets-for-efficiency">6. GRO: Coalescing Packets for Efficiency</h2>
+<p>Before passing packets up the stack, NAPI gives GRO (Generic Receive Offload) a chance to merge them:</p>
+<pre><code class="language-c">void napi_gro_receive(struct napi_struct *napi, struct sk_buff *skb)
+{
+    struct list_head *gro_list = &amp;napi-&gt;gro_list;
+
+    /* Try to merge with an existing packet in the GRO list */
+    for_each_entry(prev, gro_list) {
+        if (can_gro_merge(prev, skb)) {
+            gro_merge(prev, skb);
+            return;
+        }
+    }
+
+    /* Can't merge - add to GRO list for potential future merging */
+    list_add(&amp;skb-&gt;list, gro_list);
+
+    /* Flush the list if it's full or we've waited long enough */
+    if (gro_should_flush(gro_list)) {
+        for_each_entry_safe(pkt, gro_list) {
+            netif_receive_skb(pkt);
+        }
+        list_init(gro_list);
+    }
+}
+</code></pre>
+<p>Generic Receiver Offload (GRO) is the receive-side counterpart to TSO (TCP Segmentation Offload). The idea is simple: if we're receiving a burst of TCP packets from the same flow, merge them into one large packet before handing it to the TCP stack. Processing one 64KB packet is much cheaper than processing forty-four 1.5KB packets.</p>
+<h3 id="when-can-packets-be-merged">When can packets be merged?</h3>
+<p>GRO is very strict about what it will combine. Two packets can only merge if they're consecutive segments of the same logical stream:</p>
+<pre><code class="language-c">bool can_gro_merge(struct sk_buff *prev, struct sk_buff *skb)
+{
+    struct iphdr *iph1 = ip_hdr(prev);
+    struct iphdr *iph2 = ip_hdr(skb);
+    struct tcphdr *th1 = tcp_hdr(prev);
+    struct tcphdr *th2 = tcp_hdr(skb);
+
+    // Must be same protocol
+    if (prev-&gt;protocol != skb-&gt;protocol)
+        return false;
+
+    // IP headers must match (same flow)
+    if (iph1-&gt;saddr != iph2-&gt;saddr ||
+        iph1-&gt;daddr != iph2-&gt;daddr ||
+        iph1-&gt;protocol != iph2-&gt;protocol)
+        return false;
+
+    // For TCP: ports must match
+    if (th1-&gt;source != th2-&gt;source ||
+        th1-&gt;dest != th2-&gt;dest)
+        return false;
+
+    // Sequence numbers must be consecutive
+    u32 prev_end = ntohl(th1-&gt;seq) + prev-&gt;len;
+    if (ntohl(th2-&gt;seq) != prev_end)
+        return false;
+
+    // No special TCP flags (SYN, FIN, RST, URG)
+    if (th2-&gt;syn || th2-&gt;fin || th2-&gt;rst || th2-&gt;urg)
+        return false;
+
+    // ACK numbers should match (same direction of flow)
+    if (th1-&gt;ack_seq != th2-&gt;ack_seq)
+        return false;
+
+    // Window size shouldn't change mid-stream
+    if (th1-&gt;window != th2-&gt;window)
+        return false;
+
+    // Combined size can't exceed 64KB (or configured limit)
+    if (prev-&gt;len + skb-&gt;len &gt; GRO_MAX_SIZE)
+        return false;
+
+    return true;
+}
+</code></pre>
+<p>If <strong>any</strong> of these checks fail, the packets stay separate.</p>
+<h3 id="how-do-headers-merge">How do headers merge?</h3>
+<p>When two packets are combined, GRO doesn't actually merge the headers — it keeps only the <strong>first packet's header</strong> and appends the second packet's <strong>payload</strong>:</p>
+<pre><code class="language-c">void gro_merge(struct sk_buff *prev, struct sk_buff *skb)
+{
+    struct iphdr *iph = ip_hdr(prev);
+    struct tcphdr *th = tcp_hdr(prev);
+
+    // Append the new packet's data as a fragment
+    // (the header from skb is discarded)
+    skb_pull(skb, skb_transport_offset(skb) + tcp_hdrlen(skb));
+    skb_add_frag(prev, skb-&gt;data, skb-&gt;len);
+
+    // Update the first packet's length fields
+    prev-&gt;len += skb-&gt;len;
+    prev-&gt;data_len += skb-&gt;len;
+
+    // Update IP total length
+    iph-&gt;tot_len = htons(ntohs(iph-&gt;tot_len) + skb-&gt;len);
+
+    // TCP header stays the same (same seq, same flags)
+    // but the payload is now larger
+
+    // Recalculate checksums (or mark for later)
+    prev-&gt;ip_summed = CHECKSUM_PARTIAL;
+
+    // The merged packet now carries combined data
+    // Free the now-empty second sk_buff (header was stripped)
+    kfree_skb(skb);
+}
+</code></pre>
+<p>So if you had two packets:</p>
+<pre><code>Packet 1: [Eth][IP len=1500][TCP seq=1000][1460 bytes data]
+Packet 2: [Eth][IP len=1500][TCP seq=2460][1460 bytes data]
+</code></pre>
+<p>After GRO merge, you get:</p>
+<pre><code>Merged:   [Eth][IP len=2960][TCP seq=1000][2920 bytes data]
+                    ↑                           ↑
+              length updated              payloads concatenated
+</code></pre>
+<p>The second packet's headers are thrown away — they were redundant since seq/ack/ports were identical (or predictably sequential).</p>
+<h3 id="what-happens-to-completely-different-packets">What happens to completely different packets?</h3>
+<p>If packets can't be merged (different flows, different protocols, out-of-order, has special flags), they stay in the GRO list as separate entries:</p>
+<pre><code class="language-c">// GRO list might look like this:
+gro_list:
+  [0] TCP flow A (192.168.1.1:443 → 10.0.0.1:52000) - 4380 bytes (3 merged)
+  [1] TCP flow B (192.168.1.1:80  → 10.0.0.1:52001) - 1460 bytes (1 packet)
+  [2] UDP packet (192.168.1.1:53 → 10.0.0.1:41234) - 512 bytes
+  [3] TCP flow A (192.168.1.1:443 → 10.0.0.1:52000) - 1460 bytes (out of order, can't merge with [0])
+</code></pre>
+<p>When the GRO list is flushed (budget exhausted, list full, or timeout), <strong>each entry is passed separately</strong> to <code>netif_receive_skb()</code>:</p>
+<pre><code class="language-c">bool gro_should_flush(struct list_head *gro_list)
+{
+    // Too many distinct flows in the list
+    if (gro_list-&gt;count &gt;= MAX_GRO_SKBS)  // typically 8
+        return true;
+
+    // Individual packet has been held too long
+    if (time_after(jiffies, oldest_entry-&gt;gro_time + GRO_FLUSH_TIMEOUT))
+        return true;
+
+    // NAPI poll is ending
+    if (napi_complete_called)
+        return true;
+
+    return false;
+}
+
+if (gro_should_flush(gro_list)) {
+    for_each_entry_safe(pkt, gro_list) {
+        // Each packet goes up the stack individually
+        netif_receive_skb(pkt);
+    }
+    list_init(gro_list);
+}
+</code></pre>
+<p>So GRO never forces incompatible packets together — it just batches them and sends them up individually when it can't merge. The goal is to hold packets just long enough to catch their siblings, but not so long that we add noticeable latency. In practice, GRO adds microseconds of delay in exchange for dramatically reduced per-packet overhead.</p>
+<hr />
+<h2 id="7-protocol-dispatch-entering-the-network-stack">7. Protocol Dispatch: Entering the Network Stack</h2>
+<p><code>netif_receive_skb()</code> is the gateway into the kernel's protocol processing. It runs any configured ingress hooks and then hands the packet to the right protocol handler:</p>
+<pre><code class="language-c">int netif_receive_skb(struct sk_buff *skb)
+{
+    /* Run ingress traffic control if configured (tc filters, eBPF, etc.) */
+    if (skb-&gt;dev-&gt;ingress_qdisc) {
+        int result = tc_ingress_classify(skb);
+        if (result == TC_ACT_SHOT) {
+            kfree_skb(skb);
+            return NET_RX_DROP;
+        }
+    }
+
+    /* Validate checksum if the NIC didn't do it for us */
+    if (skb-&gt;ip_summed == CHECKSUM_NONE) {
+        if (!validate_checksum(skb)) {
+            kfree_skb(skb);
+            return NET_RX_DROP;
+        }
+    }
+
+    /* Dispatch to the appropriate protocol handler */
+    switch (skb-&gt;protocol) {
+        case ETH_P_IP:
+            return ip_rcv(skb);
+        case ETH_P_IPV6:
+            return ipv6_rcv(skb);
+        case ETH_P_ARP:
+            return arp_rcv(skb);
+        default:
+            kfree_skb(skb);
+            return NET_RX_DROP;
+    }
+}
+</code></pre>
+<p>For our TCP/IP packet, this means calling <code>ip_rcv()</code>.</p>
+<hr />
+<h2 id="8-ip-layer-validation-and-routing">8. IP Layer: Validation and Routing</h2>
+<p>Now we're in Layer 3 territory. <code>ip_rcv()</code> validates the IP header and figures out what to do with the packet:</p>
+<pre><code class="language-c">int ip_rcv(struct sk_buff *skb)
+{
+    struct iphdr *iph = ip_hdr(skb);
+
+    /* Basic sanity checks */
+    if (iph-&gt;version != 4)
+        goto drop;
+
+    if (iph-&gt;ihl &lt; 5)  /* Header length must be at least 20 bytes */
+        goto drop;
+
+    if (skb-&gt;len &lt; ntohs(iph-&gt;tot_len))
+        goto drop;
+
+    /* Verify IP header checksum */
+    if (ip_fast_csum((u8 *)iph, iph-&gt;ihl) != 0)
+        goto drop;
+
+    /* Run through netfilter PREROUTING hooks (iptables, nftables, etc.) */
+    // For instance NLBs use NETFILTER HOOKS at pre-routing stage to 
+    // perform DNAT.
+    
+    // However, some high-performance load balancers (like those using
+    // DPDK, XDP, or eBPF) may bypass the standard netfilter path
+    // entirely and perform packet modifications at lower layers for
+    // better performance.
+    return NF_HOOK(NFPROTO_IPV4, NF_INET_PRE_ROUTING, skb, ip_rcv_finish);
+
+drop:
+    kfree_skb(skb);
+    return NET_RX_DROP;
+}
+</code></pre>
+<p>After netfilter processing, <code>ip_rcv_finish()</code> makes the routing decision:</p>
+<pre><code class="language-c">int ip_rcv_finish(struct sk_buff *skb)
+{
+    struct iphdr *iph = ip_hdr(skb);
+
+    /* Look up the route for this destination */
+    if (!skb_dst(skb)) {
+        if (ip_route_input(skb, iph-&gt;daddr, iph-&gt;saddr, iph-&gt;tos, skb-&gt;dev) &lt; 0)
+            goto drop;
+    }
+
+    /* Follow the routing decision */
+    return skb_dst(skb)-&gt;input(skb);  // calls ip_local_deliver or ip_forward
+
+drop:
+    kfree_skb(skb);
+    return NET_RX_DROP;
+}
+</code></pre>
+<h3 id="what-does-ip-route-input-actually-do">What does <code>ip_route_input()</code> actually do?</h3>
+<p>This function is the kernel's routing lookup for incoming packets. It queries the FIB (Forwarding Information Base) and attaches a routing decision to the <code>sk_buff</code>:</p>
+<pre><code class="language-c">int ip_route_input(skb, daddr, saddr, tos, dev)
+{
+    // Is destination one of our local addresses?
+    if (inet_addr_is_local(daddr)) {
+        skb-&gt;dst-&gt;input = ip_local_deliver;
+        return 0;
+    }
+
+    // Is it broadcast or multicast?
+    if (inet_addr_is_broadcast(daddr, dev))
+        return setup_broadcast_route(skb);
+
+    if (ipv4_is_multicast(daddr))
+        return ip_route_input_mc(skb, ...);
+
+    // Look up in routing table (Forward Information Base)
+    fib_result = fib_lookup(daddr);
+    
+    if (fib_result.type == RTN_UNICAST) {
+        skb-&gt;dst-&gt;input = ip_forward;
+        skb-&gt;dst-&gt;next_hop = fib_result.gateway;
+        return 0;
+    }
+
+    return -ENETUNREACH;  // No route to host
+}
+</code></pre>
+<p>After this lookup, the <code>sk_buff</code> carries a <code>dst_entry</code> that tells the stack:</p>
+<ul>
+<li><strong>Where to go next</strong>: <code>ip_local_deliver</code> (for us) or <code>ip_forward</code> (send it elsewhere)</li>
+<li><strong>Outgoing interface and next hop</strong>: If forwarding, which interface and gateway to use</li>
+<li><strong>Path MTU</strong>: For fragmentation decisions later</li>
+</ul>
+<p>This is also where policy routing kicks in — the lookup can consider source address, TOS bits, incoming interface, and firewall marks, not just the destination.</p>
+<h3 id="handling-ip-fragmentation">Handling IP Fragmentation</h3>
+<p>If the packet is a fragment of a larger datagram, <code>ip_local_deliver()</code> hands it to the IP fragment reassembly queue:</p>
+<pre><code class="language-c">int ip_local_deliver(struct sk_buff *skb)
+{
+    struct iphdr *iph = ip_hdr(skb);
+
+    /* Check if this is a fragment */
+    if (ip_is_fragment(iph)) {
+        skb = ip_defrag(skb);
+        if (!skb)
+            return 0;  /* Fragment queued, waiting for more pieces */
+    }
+
+    /* Strip the IP header, advance to L4 payload */
+    skb_pull(skb, iph-&gt;ihl * 4);
+    skb-&gt;transport_header = skb-&gt;data;
+
+    /* Run through netfilter LOCAL_IN hooks */
+    return NF_HOOK(NFPROTO_IPV4, NF_INET_LOCAL_IN, skb, ip_local_deliver_finish);
+}
+</code></pre>
+<h4 id="how-are-fragments-detected">How are fragments detected?</h4>
+<p>The IP header has two fields that identify fragments:</p>
+<pre><code class="language-c">struct iphdr {
+    // ... other fields ...
+    __be16 frag_off;   // fragment offset + flags
+    __be16 id;         // identification (same for all fragments of one datagram)
+};
+
+// The frag_off field packs both flags and offset:
+//   Bits 0-12:  Fragment offset (in 8-byte units)
+//   Bit  13:    MF (More Fragments) flag
+//   Bit  14:    DF (Don't Fragment) flag
+//   Bit  15:    Reserved
+
+bool ip_is_fragment(struct iphdr *iph)
+{
+    // It's a fragment if MF flag is set OR offset is non-zero
+    return (iph-&gt;frag_off &amp; htons(IP_MF | IP_OFFSET)) != 0;
+}
+</code></pre>
+<p>A packet is a fragment if:</p>
+<ul>
+<li><strong>MF (More Fragments) bit is set</strong>: More pieces are coming</li>
+<li><strong>Fragment offset is non-zero</strong>: This isn't the first piece</li>
+</ul>
+<p>The first fragment has offset=0 but MF=1. The last fragment has MF=0 but offset&gt;0. Middle fragments have both MF=1 and offset&gt;0.</p>
+<h4 id="how-are-fragments-reassembled">How are fragments reassembled?</h4>
+<p>The kernel maintains a hash table of incomplete datagrams, keyed by (src_ip, dst_ip, protocol, identification):</p>
+<pre><code class="language-c">struct ipq {
+    struct iphdr    *iph;           // copy of IP header from first fragment
+    struct sk_buff  *fragments;     // linked list of received fragments
+    int              len;           // total length so far
+    int              meat;          // bytes of actual data received
+    __u8             last_in;       // have we seen the last fragment?
+    struct timer_list timer;        // reassembly timeout (default: 30 seconds)
+};
+
+struct sk_buff *ip_defrag(struct sk_buff *skb)
+{
+    struct iphdr *iph = ip_hdr(skb);
+    
+    // Find or create reassembly queue for this datagram
+    struct ipq *qp = ip_find(iph-&gt;id, iph-&gt;saddr, iph-&gt;daddr, iph-&gt;protocol);
+    
+    if (!qp) {
+        qp = ip_create_queue(iph);
+        start_timer(&amp;qp-&gt;timer, IP_FRAG_TIMEOUT);  // 30 seconds
+    }
+    
+    // Insert this fragment in offset order
+    ip_frag_queue(qp, skb);
+    
+    // Check if we have all fragments
+    if (qp-&gt;last_in) {
+        // All pieces received - reassemble into one sk_buff
+        struct sk_buff *complete = ip_frag_reasm(qp);
+        ip_destroy_queue(qp);
+        return complete;
+    }
+    
+    // Still waiting for more fragments
+    return NULL;
+}
+</code></pre>
+<p>Key points:</p>
+<ul>
+<li>Fragments can arrive out of order — the kernel sorts them by offset</li>
+<li>A timer prevents memory exhaustion from incomplete datagrams</li>
+<li>Once all fragments arrive, they're merged into a single <code>sk_buff</code></li>
+<li>If the timer expires before all fragments arrive, the whole thing is dropped</li>
+</ul>
+<h4 id="what-are-local-in-hooks">What are LOCAL_IN hooks?</h4>
+<p>Netfilter provides several hook points where packets can be inspected, modified, or dropped. The <code>NF_INET_LOCAL_IN</code> hook runs on packets <strong>destined for this machine</strong>, after routing but before transport layer processing:</p>
+<pre><code>                                    ┌──────────────┐
+                                    │   FORWARD    │──→ (to another interface)
+                                    └──────────────┘
+                                          ↑
+    ┌─────────┐    ┌────────────┐    ┌─────────┐
+───→│PREROUTING│──→│  Routing   │──→│ LOCAL_IN │──→ (to TCP/UDP/ICMP)
+    └─────────┘    │  Decision  │    └─────────┘
+                   └────────────┘
+                         ↓
+               (packet is for us)
+</code></pre>
+<p>If any hook returns <code>NF_DROP</code>, the packet is discarded and never reaches TCP/UDP. If all hooks return <code>NF_ACCEPT</code>, processing continues to <code>ip_local_deliver_finish()</code>.</p>
+<p>Finally, <code>ip_local_deliver_finish()</code> dispatches to the transport layer based on the protocol field:</p>
+<pre><code class="language-c">int ip_local_deliver_finish(struct sk_buff *skb)
+{
+    struct iphdr *iph = ip_hdr(skb);
+
+    switch (iph-&gt;protocol) {
+        case IPPROTO_TCP:
+            return tcp_v4_rcv(skb);
+        case IPPROTO_UDP:
+            return udp_rcv(skb);
+        case IPPROTO_ICMP:
+            return icmp_rcv(skb);
+        default:
+            kfree_skb(skb);
+            return 0;
+    }
+}
+</code></pre>
+<hr />
+<h2 id="9-tcp-layer-connection-lookup-and-state-machine">9. TCP Layer: Connection Lookup and State Machine</h2>
+<p>For TCP packets, <code>tcp_v4_rcv()</code> is where the real complexity begins. TCP is a stateful protocol, so the first job is finding which connection this packet belongs to:</p>
+<pre><code class="language-c">int tcp_v4_rcv(struct sk_buff *skb)
+{
+    struct tcphdr *th = tcp_hdr(skb);
+    struct sock *sk;
+
+    /* Validate TCP header */
+    if (th-&gt;doff &lt; 5)  /* Header too short */
+        goto drop;
+
+    if (!tcp_checksum_valid(skb))
+        goto drop;
+
+    /* Look up the socket for this 4-tuple (src_ip, src_port, dst_ip, dst_port) */
+    sk = inet_lookup(skb, th-&gt;source, th-&gt;dest);
+
+    if (!sk)
+        goto no_socket;
+
+    /* Hand off to the appropriate handler based on socket state */
+    if (sk-&gt;sk_state == TCP_LISTEN)
+        return tcp_v4_do_rcv_listen(sk, skb);  /* Incoming connection */
+    else
+        return tcp_v4_do_rcv(sk, skb);         /* Established connection */
+
+no_socket:
+    /* No matching socket - send RST if it's not already a RST */
+    if (!th-&gt;rst)
+        tcp_v4_send_reset(skb);
+    
+drop:
+    kfree_skb(skb);
+    return 0;
+}
+</code></pre>
+<p>The socket lookup uses a hash table keyed by the 4-tuple (source IP, source port, destination IP, destination port). This is O(1) on average, which matters a lot when you're handling millions of packets per second.</p>
+<h3 id="processing-data-on-an-established-connection">Processing Data on an Established Connection</h3>
+<p>For an established connection, <code>tcp_v4_do_rcv()</code> feeds the packet into TCP's state machine:</p>
+<pre><code class="language-c">int tcp_v4_do_rcv(struct sock *sk, struct sk_buff *skb)
+{
+    struct tcp_sock *tp = tcp_sk(sk);
+    struct tcphdr *th = tcp_hdr(skb);
+    u32 seq = ntohl(th-&gt;seq);
+
+    /* Fast path: is this the next expected segment? */
+    if (seq == tp-&gt;rcv_nxt &amp;&amp; tcp_header_ok(th) &amp;&amp; !th-&gt;syn &amp;&amp; !th-&gt;fin) {
+        /* Process inline without queuing */
+        return tcp_rcv_established_fastpath(sk, skb);
+    }
+
+    /* Slow path: out-of-order, has special flags, or needs more validation */
+    return tcp_rcv_established(sk, skb);
+}
+</code></pre>
+<p>The fast path handles the common case: an in-order data segment on an established connection. It bypasses a lot of checks and gets data to the socket receive queue as quickly as possible.</p>
+<h3 id="the-tcp-fast-path-tcp-rcv-established-fastpath">The TCP Fast Path: <code>tcp_rcv_established_fastpath()</code></h3>
+<pre><code class="language-c">int tcp_rcv_established_fastpath(struct sock *sk, struct sk_buff *skb)
+{
+    struct tcp_sock *tp = tcp_sk(sk);
+    struct tcphdr *th = tcp_hdr(skb);
+
+    /* We already know from the caller that:
+     * - seq == tp-&gt;rcv_nxt (this is the exact segment we're waiting for)
+     * - Header is valid (length check passed)
+     * - No SYN or FIN flags (normal data segment)
+     */
+
+    /* Calculate the payload length (data only, excluding TCP header) */
+    u32 len = skb-&gt;len - th-&gt;doff * 4;
+    
+    /* Understanding th-&gt;doff:
+         - doff = &quot;Data Offset&quot; (where the actual data begins)
+         - It's a 4-bit field in the TCP header
+         - Measured in 32-bit words (4 bytes)
+         - 1 Word = 4 Bytes
+         - So doff tells the number of words the header is composed of.
+        - Range: 5-15 (minimum 20 bytes, maximum 60 bytes)
+        - Multiply by 4 to convert words to bytes
+     
+     Example:
+        - Minimal TCP header (no options): doff = 5 → 5 * 4 = 20 bytes
+        - With options (e.g., timestamps): doff = 8 → 8 * 4 = 32 bytes
+     
+     So: skb-&gt;len = 1500 bytes (total)
+         th-&gt;doff = 5 (header is 20 bytes)
+         len = 1500 - 20 = 1480 bytes of actual data
+     */
+    
+    /* Update receive sequence number by the amount of data received */
+    tp-&gt;rcv_nxt += len;
+
+    /* ACK processing: update what the sender has acknowledged */
+    u32 ack = ntohl(th-&gt;ack_seq);
+    if (after(ack, tp-&gt;snd_una)) {
+        tcp_ack_update(tp, ack);  // advance send window
+    }
+
+    /* Window update: sender is telling us how much buffer space it has */
+    tp-&gt;snd_wnd = ntohs(th-&gt;window) &lt;&lt; tp-&gt;snd_wscale;
+
+    /* Add the segment directly to receive queue - no buffering */
+    skb_queue_tail(&amp;sk-&gt;sk_receive_queue, skb);
+
+    /* IMPORTANT: Check if this segment fills a gap in the OOO queue */
+    if (!skb_queue_empty(&amp;tp-&gt;out_of_order_queue)) {
+        tcp_ofo_queue(sk);
+    }
+
+    /* Wake up any process waiting in recv() */
+    sk-&gt;sk_data_ready(sk);
+
+    /* Send ACK if needed (delayed ACK logic) */
+    if (tcp_should_ack(tp))
+        tcp_send_ack(sk);
+
+    return 0;
+}
+</code></pre>
+<p><strong>What triggers the slow path?</strong></p>
+<ul>
+<li><strong>Out-of-order segment</strong>: <code>seq != tp-&gt;rcv_nxt</code> means we got packet N+2 before N+1</li>
+<li><strong>Special flags</strong>: SYN, FIN, RST, URG require state machine handling</li>
+<li><strong>Zero window probe</strong>: Sender testing if our receive window has opened</li>
+<li><strong>Pure ACK</strong>: No data, just acknowledging our sent data</li>
+<li><strong>Invalid header</strong>: Length checks failed, options malformed, etc.</li>
+</ul>
+<p>Here's the flow in the slow path:</p>
+<pre><code class="language-c">int tcp_rcv_established(struct sock *sk, struct sk_buff *skb)
+{
+    struct tcp_sock *tp = tcp_sk(sk);
+    struct tcphdr *th = tcp_hdr(skb);
+
+    /* Process ACK first (may free up send buffer space) */
+    if (th-&gt;ack) {
+        tcp_ack(sk, skb);  // handles retransmission, congestion control, etc.
+    }
+
+    /* Now handle the data portion */
+    if (skb-&gt;len &gt; 0) {
+        tcp_data_queue(sk, skb);
+    }
+
+    return 0;
+}
+</code></pre>
+<h4 id="the-receive-queue-and-data-queueing-tcp-data-queue-function">The Receive Queue and Data Queueing - <code>tcp_data_queue()</code> Function</h4>
+<p>The <code>tcp_data_queue()</code> function is called from the <strong>slow path</strong> only:</p>
+<pre><code>tcp_v4_rcv()
+  └─→ tcp_v4_do_rcv()
+       ├─→ tcp_rcv_established_fastpath()  ← Fast path: does NOT call tcp_data_queue()
+       │                                      (queues directly, handles ACK inline)
+       │
+       └─→ tcp_rcv_established()            ← Slow path: calls tcp_data_queue()
+            └─→ tcp_data_queue()
+</code></pre>
+<p>TCP maintains an ordered receive queue for each connection. Here's a more detailed view:</p>
+<pre><code class="language-c">int tcp_data_queue(struct sock *sk, struct sk_buff *skb)
+{
+    struct tcp_sock *tp = tcp_sk(sk);
+    u32 seq = TCP_SKB_CB(skb)-&gt;seq;
+    u32 end_seq = TCP_SKB_CB(skb)-&gt;end_seq;
+
+    /* Is this the segment we're waiting for? */
+    if (seq == tp-&gt;rcv_nxt) {
+        /* In-order: add directly to receive queue */
+        tp-&gt;rcv_nxt = end_seq;
+        skb_queue_tail(&amp;sk-&gt;sk_receive_queue, skb);
+
+        /* Check if any out-of-order segments can now be processed */
+        tcp_ofo_queue(sk);
+
+        /* Wake up any process blocked on read() */
+        sk-&gt;sk_data_ready(sk);
+    }
+    else if (after(seq, tp-&gt;rcv_nxt)) {
+        /* Out-of-order: stash in the out-of-order queue */
+        tcp_ofo_insert(sk, skb);
+    }
+    else {
+        /* Duplicate or old segment - drop it */
+        kfree_skb(skb);
+    }
+
+    return 0;
+}
+</code></pre>
+<h4 id="what-is-tcp-ofo-queue">What is <code>tcp_ofo_queue()</code>?</h4>
+<p>The <strong>out-of-order (OOO) queue</strong> is a holding area for segments that arrive before we're ready to process them. When a segment fills a gap, <code>tcp_ofo_queue()</code> moves any newly-contiguous segments from the OOO queue to the receive queue.</p>
+<p><strong>Example scenario:</strong></p>
+<p>Let's say we're expecting sequence numbers 1000, 2000, 3000, 4000...</p>
+<pre><code>1. Receive seq 1000 (expected)
+   → Goes directly to sk_receive_queue
+   → tp-&gt;rcv_nxt = 2000
+
+2. Receive seq 4000 (out of order!)
+   → Goes to OOO queue
+   → Still waiting for 2000
+
+3. Receive seq 3000 (still out of order)
+   → Goes to OOO queue
+   → Still waiting for 2000
+   
+   OOO queue now: [3000-4000], [4000-5000]
+
+4. Receive seq 2000 (the missing piece!)
+   → Goes to sk_receive_queue
+   → tp-&gt;rcv_nxt = 3000
+   → Call tcp_ofo_queue() ← This is where the magic happens
+</code></pre>
+<p><strong>What <code>tcp_ofo_queue()</code> does:</strong></p>
+<pre><code class="language-c">void tcp_ofo_queue(struct sock *sk)
+{
+    struct tcp_sock *tp = tcp_sk(sk);
+    struct sk_buff *skb, *tmp;
+
+    /* Walk through the out-of-order queue looking for segments
+     * that are now contiguous with rcv_nxt */
+    skb_queue_walk_safe(&amp;tp-&gt;out_of_order_queue, skb, tmp) {
+        u32 seq = TCP_SKB_CB(skb)-&gt;seq;
+        u32 end_seq = TCP_SKB_CB(skb)-&gt;end_seq;
+
+        /* Is this segment now the next expected one? */
+        if (seq == tp-&gt;rcv_nxt) {
+            /* Yes! Move it to the receive queue */
+            __skb_unlink(skb, &amp;tp-&gt;out_of_order_queue);
+            skb_queue_tail(&amp;sk-&gt;sk_receive_queue, skb);
+
+            /* Advance our expected sequence number */
+            tp-&gt;rcv_nxt = end_seq;
+
+            /* Continue checking - maybe more segments are now ready */
+            continue;
+        }
+
+        /* Is this segment still in the future? */
+        if (after(seq, tp-&gt;rcv_nxt)) {
+            /* Yes, there's still a gap. Stop here - we maintain order */
+            break;
+        }
+
+        /* This segment is old/duplicate - shouldn't happen, but be safe */
+        __skb_unlink(skb, &amp;tp-&gt;out_of_order_queue);
+        kfree_skb(skb);
+    }
+
+    /* If we moved segments, wake up the reader */
+    if (!skb_queue_empty(&amp;sk-&gt;sk_receive_queue))
+        sk-&gt;sk_data_ready(sk);
+}
+</code></pre>
+<p><strong>Continuing our example:</strong></p>
+<p>After receiving seq 2000:</p>
+<pre><code>Before tcp_ofo_queue():
+  sk_receive_queue: [1000-2000], [2000-3000]
+  out_of_order_queue: [3000-4000], [4000-5000]
+  tp-&gt;rcv_nxt = 3000
+
+After tcp_ofo_queue():
+  sk_receive_queue: [1000-2000], [2000-3000], [3000-4000], [4000-5000]
+  out_of_order_queue: [empty]
+  tp-&gt;rcv_nxt = 5000
+</code></pre>
+<p>Both OOO segments became contiguous once the gap at 2000 was filled, so they moved to the receive queue in one sweep.</p>
+<hr />
+<h2 id="10-udp-the-simple-case">10. UDP: The Simple Case</h2>
+<p>For UDP, things are much simpler. There's no connection state, no ordering, no reassembly at the transport layer:</p>
+<pre><code class="language-c">int udp_rcv(struct sk_buff *skb)
+{
+    struct udphdr *uh = udp_hdr(skb);
+    struct sock *sk;
+
+    /* Validate UDP header and checksum */
+    if (skb-&gt;len &lt; sizeof(struct udphdr))
+        goto drop;
+
+    if (udp_checksum_invalid(skb))
+        goto drop;
+
+    /* Look up socket by destination port */
+    sk = udp_lookup(skb, uh-&gt;dest);
+
+    if (!sk)
+        goto no_socket;
+
+    /* Queue directly to socket */
+    return udp_queue_rcv_skb(sk, skb);
+
+no_socket:
+    icmp_send(skb, ICMP_DEST_UNREACH, ICMP_PORT_UNREACH, 0);
+    
+drop:
+    kfree_skb(skb);
+    return 0;
+}
+
+int udp_queue_rcv_skb(struct sock *sk, struct sk_buff *skb)
+{
+    /* Check if socket receive buffer is full */
+    if (sk_rmem_alloc_get(sk) + skb-&gt;truesize &gt; sk-&gt;sk_rcvbuf) {
+        kfree_skb(skb);
+        return -ENOMEM;  /* Drop if buffer is full */
+    }
+
+    /* Add to socket's receive queue */
+    skb_queue_tail(&amp;sk-&gt;sk_receive_queue, skb);
+
+    /* Wake up any process blocked on read() */
+    sk-&gt;sk_data_ready(sk);
+
+    return 0;
+}
+</code></pre>
+<p>No fancy state machine, no reordering — just validate, find the socket, and queue it. If the socket's receive buffer is full, the packet is dropped. UDP makes no delivery guarantees, and this is where that shows up.</p>
+<hr />
+<h2 id="11-the-socket-layer-where-kernel-meets-userspace">11. The Socket Layer: Where Kernel Meets Userspace</h2>
+<p>At this point, the packet data is sitting in a socket's receive queue. But how does the application actually get it?</p>
+<p>When your application calls <code>recv()</code> or <code>read()</code> on a socket, here's what happens:</p>
+<pre><code class="language-c">int tcp_recvmsg(struct sock *sk, struct msghdr *msg, size_t len, int flags)
+{
+    struct tcp_sock *tp = tcp_sk(sk);
+    int copied = 0;
+    
+    lock_sock(sk);
+
+    while (copied &lt; len) {
+        struct sk_buff *skb;
+
+        /* Get the next segment from the receive queue */
+        skb = skb_peek(&amp;sk-&gt;sk_receive_queue);
+
+        if (!skb) {
+            /* Queue is empty */
+            if (copied &gt; 0)
+                break;  /* Return what we have */
+
+            if (flags &amp; MSG_DONTWAIT) {
+                copied = -EAGAIN;  /* Non-blocking, nothing available */
+                break;
+            }
+
+            /* Block until data arrives */
+            sk_wait_data(sk);
+            continue;
+        }
+
+        /* Copy data from skb to user buffer */
+        int chunk = min(skb-&gt;len, len - copied);
+        if (copy_to_user(msg-&gt;msg_iov, skb-&gt;data, chunk))
+            return -EFAULT;
+
+        copied += chunk;
+
+        /* Consume the data from the skb */
+        skb_pull(skb, chunk);
+        if (skb-&gt;len == 0) {
+            skb_unlink(skb, &amp;sk-&gt;sk_receive_queue);
+            kfree_skb(skb);
+        }
+
+        /* Update TCP receive window */
+        tcp_rcv_space_adjust(sk);
+    }
+
+    release_sock(sk);
+    return copied;
+}
+</code></pre>
+<p>This is where the kernel-to-userspace boundary crossing happens. The <code>copy_to_user()</code> call copies data from the kernel's <code>sk_buff</code> into the application's buffer. This is one of the few actual copies in the entire receive path.</p>
+<h3 id="waking-up-the-reader">Waking Up the Reader</h3>
+<p>Remember that <code>sk-&gt;sk_data_ready(sk)</code> call in <code>tcp_data_queue()</code>? That's what wakes up a process blocked in <code>sk_wait_data()</code>. The kernel uses wait queues to efficiently sleep processes until data is available, avoiding busy-waiting.</p>
+<h3 id="non-blocking-and-multiplexed-i-o">Non-blocking and Multiplexed I/O</h3>
+<p>Applications using <code>select()</code>, <code>poll()</code>, or <code>epoll()</code> don't block inside <code>recv()</code>. Instead, they register interest in multiple file descriptors and block waiting for any of them to become readable. When data arrives, the socket's <code>sk_data_ready</code> callback notifies the <code>epoll</code> wait queue, which wakes up the application.</p>
+<hr />
+<h2 id="12-putting-it-all-together">12. Putting It All Together</h2>
+<p>Let's trace a complete packet journey from wire to application:</p>
+<pre><code>[NIC Hardware]                          [Hardware]
+    │ (packet arrives)
+    ├── CRC validation
+    ├── MAC filter check
+    └── DMA write to ring buffer
+            │
+            ▼
+        IRQ raised                      
+            │
+            ▼
+    IRQ handler                         [Hard IRQ Context]
+        ├── disable NIC IRQ
+        ├── schedule NAPI
+        └── return
+                │
+                ▼
+            ═══════════════════════════════════════════════════
+            ║     SOFTIRQ CONTEXT (ksoftirqd / NET_RX)       ║
+            ═══════════════════════════════════════════════════
+                │
+                ▼
+        napi_poll()                     [Driver - NAPI]
+            ├── read RX descriptors
+            ├── allocate sk_buff
+            ├── DMA sync (zero-copy)
+            └── for each packet:
+                    │
+                    ▼
+                eth_type_trans()        [L2 - Ethernet]
+                    ├── parse Ethernet header
+                    ├── set skb-&gt;protocol
+                    └── skb_pull() to strip Ethernet header
+                            │
+                            ▼
+                        GRO (Generic Receive Offload)
+                            ├── coalesce related packets
+                            └── batch processing
+                                    │
+                                    ▼
+                                netif_receive_skb()
+                                    │
+                                    ├─────────────────────────────┐
+                                    │                             │
+                                    ▼                             ▼
+                                ip_rcv()            AF_PACKET socket (tcpdump/Wireshark)
+                                    │                   gets copy here
+                                    │
+                        [IP Layer - L3]
+                                    │
+                    ├── ip_rcv_core()
+                    │   ├── validate header length
+                    │   ├── validate checksum
+                    │   └── validate TTL
+                    │
+                    ├── netfilter PREROUTING (iptables)
+                    │
+                    ├── ip_rcv_finish()
+                    │   └── routing decision
+                    │       ├── forward? → ip_forward()
+                    │       └── local? → continue
+                    │
+                    └── ip_local_deliver()
+                            ├── reassemble fragments
+                            ├── netfilter LOCAL_IN
+                            └── dispatch by protocol:
+                                    │
+                                    ▼
+                                tcp_v4_rcv()        [TCP Layer - L4]
+                                    │
+                                    ├── checksum verification
+                                    ├── socket lookup (4-tuple hash)
+                                    │   └── (src_ip, src_port, dst_ip, dst_port)
+                                    │
+                                    ├── tcp_v4_do_rcv()
+                                    │   │
+                                    │   ├── TCP state machine
+                                    │   │   ├── process ACKs
+                                    │   │   ├── update congestion window
+                                    │   │   ├── handle retransmits
+                                    │   │   └── process flags (SYN/FIN/RST)
+                                    │   │
+                                    │   └── tcp_rcv_established()
+                                    │           │
+                                    │           ├── validate sequence numbers
+                                    │           ├── update receive window
+                                    │           └── tcp_data_queue()
+                                    │                   ├── add to sk_receive_queue
+                                    │                   └── trim TCP header (skb_pull)
+                                    │
+                                    └── sk_data_ready()
+                                            └── wake_up_interruptible(sk-&gt;sk_wq)
+            ═══════════════════════════════════════════════════
+            ║          END OF SOFTIRQ CONTEXT                ║
+            ═══════════════════════════════════════════════════
+                                │
+                                ▼
+                        [Process wakes up]          [Process Context]
+                                │
+                                ▼
+recv(fd, buf, len)              [User Space]
+    │ (or read/recvmsg)
+    ▼ syscall
+sys_recvmsg()                   [Kernel]
+    │
+    ▼
+sock_recvmsg()                  [Socket Layer]
+    │
+    ▼
+tcp_recvmsg()                   [TCP]
+    ├── lock_sock()
+    ├── check sk_receive_queue
+    ├── copy_to_user() from sk_buff
+    ├── update rcv_nxt
+    ├── send ACK (if needed)
+    └── release_sock()
+            │
+            ▼
+        return to userspace
+            │
+            ▼
+    [Application processes data]
+</code></pre>
+<h3 id="the-zero-copy-theme">The Zero-Copy Theme</h3>
+<p>Throughout this journey, we've seen a consistent pattern: <strong>the kernel avoids copying data whenever possible</strong>. The same memory buffer that the NIC DMA'd into is referenced all the way up to the socket layer. The only copy happens at the very end, when we have to move data from kernel space to user space.</p>
+<p>This is why modern network stacks can achieve such high throughput. At 100 Gbps, you simply can't afford to copy every byte multiple times. The entire architecture is designed around passing pointers and metadata, not shuffling bytes around.</p>
+<h3 id="where-time-goes">Where Time Goes</h3>
+<p>If you're debugging network performance, here's where to look:</p>
+<ol>
+<li>
+<p><strong>NAPI budget exhaustion</strong>: If your system consistently hits the NAPI budget, you're processing packets faster than softirq time allows. Consider RPS/RFS or multiple queues.</p>
+</li>
+<li>
+<p><strong>Socket buffer pressure</strong>: When <code>sk_rcvbuf</code> fills up, packets get dropped at the socket layer. Your application isn't reading fast enough.</p>
+</li>
+<li>
+<p><strong>Netfilter overhead</strong>: Complex iptables rules run on every packet in the hot path. This adds up.</p>
+</li>
+<li>
+<p><strong>Lock contention</strong>: The socket lock (<code>lock_sock</code>) is held during receive processing. Multiple threads reading from the same socket will serialize.</p>
+</li>
+<li>
+<p><strong>Copy to userspace</strong>: This is often the bottleneck. Technologies like <code>io_uring</code> and <code>AF_XDP</code> try to eliminate or reduce this copy.</p>
+</li>
+</ol>
+<hr />
+<h2 id="summary">Summary</h2>
+<p>We've traced a packet's complete journey from the network wire to your application's buffer:</p>
+<ol>
+<li><strong>NIC</strong> validates the frame and DMAs it into pre-allocated buffers</li>
+<li><strong>NAPI</strong> efficiently polls the driver in batches</li>
+<li><strong>Driver</strong> builds <code>sk_buff</code> structures with zero copying</li>
+<li><strong>L2 processing</strong> parses the Ethernet header</li>
+<li><strong>IP layer</strong> validates, routes, and reassembles fragments</li>
+<li><strong>TCP/UDP</strong> finds the socket and queues the data</li>
+<li><strong>Socket layer</strong> wakes up the application and copies data to userspace</li>
+</ol>
+<p>Understanding this path helps you reason about where bottlenecks might occur, why certain syscalls behave the way they do, and how technologies like DPDK, XDP, and io_uring manage to go even faster by bypassing parts of this stack.</p>
+
+    </div>
+</div>
+    </div>
+    <footer class="text-center py-4">
+        <p>&copy; 2025 Darshan N A. All rights reserved.</p>
+    </footer>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/assets/js/scripts.js"></script>
+</body>
+</html>

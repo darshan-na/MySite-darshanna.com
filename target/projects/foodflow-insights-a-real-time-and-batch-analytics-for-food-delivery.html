@@ -46,15 +46,15 @@
     <div class="col-md-8 offset-md-2">
         <h1>FoodFlow Insights, A Real-Time and Batch Analytics for Food Delivery</h1>
         <p>FoodFlow Insights is a data analytics project that demonstrates the power of stream and batch processing for a food delivery platform. Built with Apache Kafka and Apache Spark, it processes order data to provide real-time insights and daily aggregated metrics, showcasing the contrast between stream and batch processing paradigms.</p>
-<h2>What It Does?</h2>
-<h3>Real-Time Analytics (Stream Processing)</h3>
+<h2 id="what-it-does">What It Does?</h2>
+<h3 id="real-time-analytics-stream-processing">Real-Time Analytics (Stream Processing)</h3>
 <ol>
 <li>Using a 60-second window, the project delivers instant insights into:</li>
 <li>Top-Selling Item: Identifies the most popular item ordered in real-time.</li>
 <li>Top-Selling Category: Tracks the leading food category within the window.</li>
 <li>Maximum Order Value: Highlights the highest-value order placed in the last 60 seconds.</li>
 </ol>
-<h3>Daily Aggregated Metrics (Batch Processing)</h3>
+<h3 id="daily-aggregated-metrics-batch-processing">Daily Aggregated Metrics (Batch Processing)</h3>
 <p>The project computes comprehensive daily summaries, including:</p>
 <ol>
 <li>Total Orders: Counts the number of orders placed each day.</li>
@@ -62,17 +62,17 @@
 <li>Most Sold Category: Identifies the top food category by sales volume.</li>
 <li>Total Revenue: Calculates the day's total revenue.</li>
 </ol>
-<h3>Order Status Tracking</h3>
+<h3 id="order-status-tracking">Order Status Tracking</h3>
 <ol>
 <li>Monitors and aggregates order status updates (e.g., &quot;order-cancelled&quot;) to provide insights into order lifecycle trends.</li>
 </ol>
-<h2>Data Flow</h2>
+<h2 id="data-flow">Data Flow</h2>
 <ol>
 <li>Data Generation: A Python script generates realistic order data, including new orders and status updates, in JSON format.</li>
 <li>Kafka Integration: Publishes data to NEW_ORDER and ORDER_UPDATE topics for processing.</li>
 <li>Database Storage: A batch consumer listens to the NEW_ORDER topic and stores item details in a database for persistent analysis.</li>
 </ol>
-<h2>Why It Matters?</h2>
+<h2 id="why-it-matters">Why It Matters?</h2>
 <p>FoodFlow Insights illustrates how stream and batch processing can work together to provide both immediate and historical insights for a food delivery business. It’s a practical example of leveraging big data technologies to drive decision-making.</p>
 <p>Explore the source code <a href="https://github.com/darshan-na/FoodDeliveryAnalytics">on my GitHub</a>!</p>
 <p>Happy coding!</p>
