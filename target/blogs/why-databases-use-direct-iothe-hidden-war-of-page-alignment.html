@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Why Databases use Direct I/O:The Hidden War of Page Alignment</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    
+    <!-- Highlight.js stylesheet (Atom One Dark theme) -->
+    <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+
+    <!-- Atom One Light -->
+  <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-light.min.css" disabled>
+
+    <!-- Highlight.js library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    <!-- Enable auto-detection -->
+    <script>hljs.highlightAll();</script>
+
+    <link href="/assets/css/styles.css" rel="stylesheet">
+    <link rel="icon" type="image/x-icon" href="/images/dna2.ico">
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg">
+        <div class="container">
+            <a class="navbar-brand" href="/">Darshan N A</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav ms-auto">
+                    <li class="nav-item"><a class="nav-link" href="/index.html">About</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/projects/index.html">Projects</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/blogs/index.html">Blogs</a></li>
+                    <li class="nav-item"><a class="nav-link" href="/rss.xml">RSS</a></li>
+                    <li class="nav-item">
+                        <a class="nav-link theme-toggle" id="theme-toggle" href="#" title="Toggle theme">🔆</a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+    <div class="container mt-5">
+        <div class="row">
+    <div class="col-md-8 offset-md-2">
+        <h1>Why Databases use Direct I/O:The Hidden War of Page Alignment</h1>
+        <p>Direct I/O isn't just about saving a memory copy—it's about stopping your OS from &quot;shredding&quot; your data into a performance nightmare. In the world of high-performance engineering, there is a constant battle between three players who cannot agree on the size of a &quot;box&quot;: your Database, your Operating System, and your Hardware. When these sizes don't match, you don't just lose speed; you trigger a &quot;Read-Modify-Write&quot; death spiral that risks your data. This is the story of how Databases use Direct I/O to bypass the middleman and the clever, often expensive tricks they employ to survive the dreaded &quot;Torn Page.&quot;</p>
+<h2 id="1-the-anatomy-of-an-efficiency-nightmare">1. The Anatomy of an Efficiency Nightmare</h2>
+<p>Imagine this specific, messy stack:</p>
+<ul>
+<li>Database Page: 16KB (Optimized for B-tree indexes)</li>
+<li>OS Page Cache: 4KB (The standard x86 memory unit)</li>
+<li>Filesystem Block: 2KB (How the software organizes the disk)</li>
+<li>Physical Disk Sector: 8KB (Modern &quot;Advanced Format&quot; hardware)</li>
+</ul>
+<h3 id="the-quotbufferedquot-path-the-shredder">The &quot;Buffered&quot; Path (The Shredder)</h3>
+<p>Without Direct I/O, the OS is the middleman. When the DB writes 16KB, the OS &quot;shreds&quot; it into eight separate 2KB write commands to fit the filesystem logic.The 8KB Disk Controller receives these tiny 2KB snippets. Since it can only physically write 8KB at a time, it must perform a Read-Modify-Write (RMW) cycle for every snippet. To save 16KB of data, your disk might physically move 128KB (8 reads + 8 writes). Performance drops to 1/8th of the drive's potential.</p>
+<h3 id="the-quotdirect-i-oquot-path-surgical">The &quot;Direct I/O&quot; Path (Surgical)</h3>
+<p>Direct I/O bypasses the &quot;shredder.&quot; It hands the Disk Controller one single 16KB command. The Controller sees this perfectly covers two 8KB physical sectors. It &quot;blasts&quot; the data onto the disk in two clean moves. No reading, no modifying—just pure hardware speed.</p>
+<h2 id="2-contiguous-vs-non-contiguous-writes">2. Contiguous vs. Non-Contiguous Writes</h2>
+<p>Direct I/O is the engine, but contiguous space is the fuel. If the filesystem fragments your file, even Direct I/O is forced into a slow, risky &quot;Scatter-Gather&quot; dance.</p>
+<table>
+<thead>
+<tr>
+<th>Scenario</th>
+<th>Mode</th>
+<th>Handoff Mechanism</th>
+<th>Hardware Action</th>
+<th>Atomicity (Safety)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Contiguous</td>
+<td>Standard I/O</td>
+<td>OS chops 16KB into 8 separate 2KB requests.</td>
+<td>8 Read-Modify-Write cycles; massive overhead.</td>
+<td>LOW: Any crash during the 8 steps causes a &quot;tear.&quot;</td>
+</tr>
+<tr>
+<td>Contiguous</td>
+<td>Direct I/O</td>
+<td>Single 16KB command sent via DMA.</td>
+<td>2 clean overwrites of 8KB sectors.</td>
+<td>HIGH: Hardware often guarantees this as one unit.</td>
+</tr>
+<tr>
+<td>Fragmented</td>
+<td>Standard I/O</td>
+<td>Scattered 2KB requests sent as the OS finds them.</td>
+<td>Multiple physical seeks + RMW cycles.</td>
+<td>ZERO: Fragmentation creates a high risk of corruption.</td>
+</tr>
+<tr>
+<td>Fragmented</td>
+<td>Direct I/O</td>
+<td>Scatter-Gather list (a &quot;shopping list&quot; of addresses).</td>
+<td>Controller must perform multiple separate writes.</td>
+<td>LOW: Fragmentation breaks the &quot;atomic&quot; hardware path.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-the-quottorn-pagequot-horror-story">3. The &quot;Torn Page&quot; Horror Story</h2>
+<p>Even with perfect alignment, a 16KB Database page requires two physical 8KB writes. If the power fails after the first 8KB write but before the second, you have a Torn Page: half new data, half old data. The checksums won't match, the fingerprint is broken, and your database is now corrupted.</p>
+<h2 id="4-how-the-giants-solve-it">4. How the Giants Solve It</h2>
+<p>Database companies have engineered different &quot;safety nets&quot; to survive the fact that hardware isn't always atomic.</p>
+<h3 id="a-the-doublewrite-buffer-mysql-innodb">A. The Doublewrite Buffer (MySQL/InnoDB)</h3>
+<p>MySQL doesn't trust the hardware. Before writing to the actual data file, it writes the 16KB page to a &quot;Safe Zone&quot; (the Doublewrite Buffer) and performs an fsync().</p>
+<ul>
+<li>The Logic: If the power fails while writing to the Main File, the DB recovers by grabbing the &quot;backup&quot; copy from the Safe Zone.</li>
+<li>The Cost: You write every piece of data twice—a &quot;paranoia tax&quot; for data integrity.</li>
+</ul>
+<h3 id="b-copy-on-write-mongodb-wiredtiger-zfs">B. Copy-on-Write (MongoDB/WiredTiger/ZFS)</h3>
+<p>Modern systems like WiredTiger or the ZFS filesystem use a Copy-on-Write (CoW) approach.</p>
+<ul>
+<li>The Logic: They never overwrite old data. They write the new 16KB version to a fresh location.</li>
+<li>The Safety: Only once the new 16KB is 100% secure does the database update a &quot;pointer.&quot; If the power fails during the write, the pointer still points to the old, perfect version.</li>
+</ul>
+<h3 id="c-atomic-write-units-aws-nitro-enterprise-ssds">C. Atomic Write Units (AWS Nitro / Enterprise SSDs)</h3>
+<p>Cloud providers have moved the solution into hardware. These drives have internal capacitors (mini-batteries) that provide enough juice to finish a 16KB write even if the plug is pulled. This allows databases to safely disable the Doublewrite Buffer, doubling their write throughput.</p>
+<h2 id="conclusion-alignment-is-everything">Conclusion: Alignment is Everything</h2>
+<p>Direct I/O isn't just a &quot;zero-copy&quot; optimization trick. In scenarios where the block/page sizes are different, bypassing the OS Page Cache, the database prevents the kernel from &quot;shredding&quot; its structured pages into unaligned, fragmented chunks. This doesn't just save CPU cycles; it protects the disk from the Read-Modify-Write death spiral. However, Direct I/O is only half the battle. To truly defeat the &quot;Torn Page,&quot; the database must ensure its internal page sizes are perfect multiples of the hardware's physical sectors. When these layers finally speak the same language, the &quot;taxes&quot; like Doublewrite Buffers can finally be eliminated, letting your data move at the true, unhindered speed of the silicon.</p>
+
+    </div>
+</div>
+    </div>
+    <footer class="text-center py-4">
+        <p>&copy; 2025 Darshan N A. All rights reserved.</p>
+    </footer>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/assets/js/scripts.js"></script>
+</body>
+</html>

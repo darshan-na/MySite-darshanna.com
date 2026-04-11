@@ -5,14 +5,21 @@
         <link>https://www.darshanna.com</link>
         <description>Darshan's personal blog posts</description>
         <language>en-us</language>
-        <lastBuildDate>Sat, 20 Dec 2025 14:38:42 GMT</lastBuildDate>
+        <lastBuildDate>Sat, 11 Apr 2026 07:16:31 GMT</lastBuildDate>
         <ttl>60</ttl>
         <item>
-            <title>Modifying Private Variables of a Struct in Go Using unsafe and reflect</title>
-            <link>https://darshanna.com/blogs/modifying-private-variables-of-a-struct-in-go-using-unsafe-and-reflect.html</link>
-            <description>A deep dive into how Go’s reflect and unsafe packages can be used to inspect and modify private struct fields by bypassing visibility rules.</description>
-            <pubDate>2025-01-14</pubDate>
-            <guid isPermaLink="true">https://darshanna.com/blogs/modifying-private-variables-of-a-struct-in-go-using-unsafe-and-reflect.html</guid>
+            <title>Navigating the Linux Kernel Network Stack:The Packet Write Path</title>
+            <link>https://darshanna.com/blogs/navigating-the-linux-kernel-network-stackthe-packet-write-path.html</link>
+            <description>An in-depth exploration of the Linux kernel's network stack, tracing the journey of a packet from user-space write() to the network interface, covering VFS, socket, transport, and driver layers.</description>
+            <pubDate>2025-12-19</pubDate>
+            <guid isPermaLink="true">https://darshanna.com/blogs/navigating-the-linux-kernel-network-stackthe-packet-write-path.html</guid>
+        </item>
+        <item>
+            <title>Why Databases use Direct I/O:The Hidden War of Page Alignment</title>
+            <link>https://darshanna.com/blogs/why-databases-use-direct-iothe-hidden-war-of-page-alignment.html</link>
+            <description>Direct I/O isn't just about saving a memory copy—it's about stopping your OS from 'shredding' your data into a performance nightmare.</description>
+            <pubDate>2026-04-11</pubDate>
+            <guid isPermaLink="true">https://darshanna.com/blogs/why-databases-use-direct-iothe-hidden-war-of-page-alignment.html</guid>
         </item>
         <item>
             <title>Behind the Scenes of Load Balancing:Uncovering the Hidden IP Translation</title>
@@ -22,13 +29,6 @@
             <guid isPermaLink="true">https://darshanna.com/blogs/behind-the-scenes-of-load-balancinguncovering-the-hidden-ip-translation.html</guid>
         </item>
         <item>
-            <title>Demystifying C++ Lambdas:They’re Basically Classes Under the Hood</title>
-            <link>https://darshanna.com/blogs/demystifying-c-lambdastheyre-basically-classes-under-the-hood.html</link>
-            <description>A deep dive into how c++ lambda functions are seen through the eyes of a compiler.</description>
-            <pubDate>2025-09-06</pubDate>
-            <guid isPermaLink="true">https://darshanna.com/blogs/demystifying-c-lambdastheyre-basically-classes-under-the-hood.html</guid>
-        </item>
-        <item>
             <title>Deep Dive into the Go Runtime Scheduler</title>
             <link>https://darshanna.com/blogs/deep-dive-into-the-go-runtime-scheduler.html</link>
             <description>A deep dive into how Go’s reflect and unsafe packages can be used to inspect and modify private struct fields by bypassing visibility rules.</description>
@@ -36,11 +36,18 @@
             <guid isPermaLink="true">https://darshanna.com/blogs/deep-dive-into-the-go-runtime-scheduler.html</guid>
         </item>
         <item>
-            <title>Navigating the Linux Kernel Network Stack:The Packet Write Path</title>
-            <link>https://darshanna.com/blogs/navigating-the-linux-kernel-network-stackthe-packet-write-path.html</link>
-            <description>An in-depth exploration of the Linux kernel's network stack, tracing the journey of a packet from user-space write() to the network interface, covering VFS, socket, transport, and driver layers.</description>
-            <pubDate>2025-12-19</pubDate>
-            <guid isPermaLink="true">https://darshanna.com/blogs/navigating-the-linux-kernel-network-stackthe-packet-write-path.html</guid>
+            <title>Demystifying C++ Lambdas:They’re Basically Classes Under the Hood</title>
+            <link>https://darshanna.com/blogs/demystifying-c-lambdastheyre-basically-classes-under-the-hood.html</link>
+            <description>A deep dive into how c++ lambda functions are seen through the eyes of a compiler.</description>
+            <pubDate>2025-09-06</pubDate>
+            <guid isPermaLink="true">https://darshanna.com/blogs/demystifying-c-lambdastheyre-basically-classes-under-the-hood.html</guid>
+        </item>
+        <item>
+            <title>Modifying Private Variables of a Struct in Go Using unsafe and reflect</title>
+            <link>https://darshanna.com/blogs/modifying-private-variables-of-a-struct-in-go-using-unsafe-and-reflect.html</link>
+            <description>A deep dive into how Go’s reflect and unsafe packages can be used to inspect and modify private struct fields by bypassing visibility rules.</description>
+            <pubDate>2025-01-14</pubDate>
+            <guid isPermaLink="true">https://darshanna.com/blogs/modifying-private-variables-of-a-struct-in-go-using-unsafe-and-reflect.html</guid>
         </item>
         <item>
             <title>Navigating the Linux Kernel Network Stack:The Packet Read Path</title>
