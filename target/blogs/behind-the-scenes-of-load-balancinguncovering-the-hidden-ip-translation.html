@@ -1,57 +1,67 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Behind the Scenes of Load Balancing:Uncovering the Hidden IP Translation</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    
-    <!-- Highlight.js stylesheet (Atom One Dark theme) -->
-    <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
-
-    <!-- Atom One Light -->
-  <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-light.min.css" disabled>
-
-    <!-- Highlight.js library -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-    <!-- Enable auto-detection -->
-    <script>hljs.highlightAll();</script>
-
-    <link href="/assets/css/styles.css" rel="stylesheet">
-    <link rel="icon" type="image/x-icon" href="/images/dna2.ico">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Behind the Scenes of Load Balancing: Uncovering the Hidden IP Translation · Darshan N A</title>
+  <meta name="description" content="A behind-the-scenes look at how load balancers manage the tricky problem of IP translation.We’ll explore why backend responses can confuse clients, how techniques like SNAT and DSR solve it, and how AWS Hyperplane takes it to hyperscale.">
+  <meta name="author" content="Darshan N A">
+  <link rel="canonical" href="https://darshanna.com/blogs/behind-the-scenes-of-load-balancinguncovering-the-hidden-ip-translation.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Darshan N A">
+  <meta property="og:title" content="Behind the Scenes of Load Balancing: Uncovering the Hidden IP Translation">
+  <meta property="og:description" content="A behind-the-scenes look at how load balancers manage the tricky problem of IP translation.We’ll explore why backend responses can confuse clients, how techniques like SNAT and DSR solve it, and how AWS Hyperplane takes it to hyperscale.">
+  <meta property="og:url" content="https://darshanna.com/blogs/behind-the-scenes-of-load-balancinguncovering-the-hidden-ip-translation.html">
+  <meta name="twitter:card" content="summary">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#FFFCF0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#100F0F" media="(prefers-color-scheme: dark)">
+  <link rel="alternate" type="application/rss+xml" title="Darshan N A" href="/rss.xml">
+  <link rel="icon" href="/images/dna2.ico">
+  <link rel="preload" href="/assets/fonts/source-serif-4-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/css/styles.css?v=3528eded">
+  <script>
+    /* Apply the saved (or system) theme before first paint to avoid a flash. */
+    (function () {
+      var t; try { t = localStorage.getItem('theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+  <script src="/assets/js/highlight.min.js?v=3528eded" defer></script>
+  <script src="/assets/js/scripts.js?v=3528eded" defer></script>
 </head>
-<body>
-    <nav class="navbar navbar-expand-lg">
-        <div class="container">
-            <a class="navbar-brand" href="/">Darshan N A</a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item"><a class="nav-link" href="/index.html">About</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/projects/index.html">Projects</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/blogs/index.html">Blogs</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/rss.xml">RSS</a></li>
-                    <li class="nav-item">
-                        <a class="nav-link theme-toggle" id="theme-toggle" href="#" title="Toggle theme">🔆</a>
-                    </li>
-                </ul>
-            </div>
-        </div>
-    </nav>
-    <div class="container mt-5">
-        <div class="row">
-    <div class="col-md-8 offset-md-2">
-        <h1>Behind the Scenes of Load Balancing:Uncovering the Hidden IP Translation</h1>
-        <p>Setting up a load balancer for your application?? Ever wondered how a response from the backend server is routed back to the client??
+<body data-section="blog">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="page">
+    <header class="site-header">
+      <a class="site-name" href="/">Darshan N A</a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/blogs/" data-nav="blog" aria-current="page">Blog</a>
+        <a href="/projects/" data-nav="projects">Projects</a>
+        <a href="/notes.html" data-nav="notes">Notes</a>
+
+        <button class="theme-toggle" type="button" aria-label="Toggle dark mode">
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.1A8.5 8.5 0 0 1 9.9 3.5a8.5 8.5 0 1 0 10.6 10.6z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>
+        </button>
+      </nav>
+    </header>
+
+    <main id="main">
+<article class="post">
+  <header class="post-header">
+    <h1>Behind the Scenes of Load Balancing: Uncovering the Hidden IP Translation</h1>
+    <p class="post-meta"><time datetime="2025-09-06">Sep 6, 2025</time><span class="sep">·</span>10 min read</p>
+  </header>
+  <div class="prose">
+<p>Setting up a load balancer for your application?? Ever wondered how a response from the backend server is routed back to the client??
 Now picture this: A user pings your service via the load balancer's IP, but the reply comes from some backend server's address instead. Boom— the client's TCP/IP stack  freaks out, thinking, &quot;Wait, that's not who I talked to!&quot; and drops the link. If you've ever wondered how networks dodge this bullet without sacrificing speed or security, stick around. We'll unpack it all, from the basics to the clever fixes, and by the end, you'll see why this stuff is fascinating.</p>
-<h2 id="what-are-load-balancers">What are Load Balancers?</h2>
+<h2 id="what-are-load-balancers">What are Load Balancers?<a class="anchor" href="#what-are-load-balancers" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Before diving into the topic, let’s take a moment to revisit what load balancers are, for readers who might be unfamiliar.
 Load balancers are essentially the bouncers of the internet world—they stand between your users and your servers, spreading out incoming requests so no one machine gets slammed. Whether it's a shopping site during a flash sale or a streaming service during prime time, these tools ensure smooth sailing by distributing the load evenly. They
 can detect if a server's acting up and reroute traffic elsewhere, all while scaling up as needed.</p>
-<h2 id="layer-4-vs-layer-7">Layer 4 vs. Layer 7:</h2>
+<h2 id="layer-4-vs-layer-7">Layer 4 vs. Layer 7:<a class="anchor" href="#layer-4-vs-layer-7" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Load balancers aren't one-size-fits-all; they operate at different &quot;layers&quot; of the network stack, which basically means they vary in how smart they are and speed.</p>
 <ul>
 <li><strong>Layer 4 Balancers (The Speed Demons)</strong>: Network load balancers (NLBs) operate at the transport layer, handling protocols like TCP and UDP. They inspect IP addresses and ports to decide where to route traffic, often relying on lightweight hashing to ensure connection consistency. In practice, most NLBs follow what’s known as the 5-tuple approach: (source IP, source port, destination IP, destination port, protocol). This tuple is hashed to determine the target backend server.This tuple is then hashed to a particular backend server. AWS's Network Load Balancer (NLB) is a prime example—perfect. No deep dives into your data; just fast forwarding.</li>
@@ -64,7 +74,7 @@ can detect if a server's acting up and reroute traffic elsewhere, all while scal
 | Best For               | High-volume, low-latency needs | Content-based routing, like APIs     |
 | Client IP Handling     | Often preserves it             | Usually masks it with translation    |
 </code></pre>
-<h2 id="the-core-topic-response-packets-and-the-ip-identity-crisis">The Core Topic: Response Packets and the IP Identity Crisis</h2>
+<h2 id="the-core-topic-response-packets-and-the-ip-identity-crisis">The Core Topic: Response Packets and the IP Identity Crisis<a class="anchor" href="#the-core-topic-response-packets-and-the-ip-identity-crisis" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>In a typical setup with client IP preservation (common in NLB for accurate logging and security), the client sends a request to the load balancer's VIP. The balancer forwards it to a backend server without changing the source IP, so the backend sees the real client's address. The server processes the request and crafts a response, setting its own IP as the source and the client's IP as the destination.
 If this response were sent directly into the network, it would bypass the balancer, leading to asymmetric routing. More critically, the client—having initiated the connection to the VIP—expects the response's source IP to match that VIP. A packet arriving from the backend's IP instead? The TCP stack flags it as invalid, potentially resetting the connection.</p>
 <pre><code class="language-sql">Client
@@ -80,7 +90,7 @@ Client  &lt;-- (Response comes from Backend IP instead of VIP ❌)
 
 </code></pre>
 <p>So, networks must ensure responses appear to come from the balancer, maintaining symmetry and IP consistency. But how? Enter traditional techniques like Source Network Address Translation (SNAT) and Direct Server Return (DSR), before we get to AWS's advanced solution.</p>
-<h3 id="source-network-address-translation-snat">Source Network Address Translation (SNAT)</h3>
+<h3 id="source-network-address-translation-snat">Source Network Address Translation (SNAT)<a class="anchor" href="#source-network-address-translation-snat" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>SNAT is the go-to for simplicity. Here's how it rolls: When the load balancer forwards a request to the backend, it rewrites the source IP from the client's to its own VIP. The backend thinks the request came from the balancer and responds accordingly—to the VIP. The balancer then reverses the translation, sending the response back to the client with the VIP as the source IP.</p>
 <pre><code class="language-sql">Request Path:
 
@@ -106,9 +116,9 @@ Client (sees src=VIP, dest=C1 ✅ )
 <p>Pros: Easy setup, works anywhere, handles stateful stuff like sessions beautifully.
 Cons: Backend loses the original client IP, so say goodbye to accurate geo-tracking or per-user logs without extra headers.
 When to use it: Pretty much always for Layer 7 balancers or when you don't need client IP visibility on the backend. It's cloud-friendly and doesn't care about network topology—great for distributed setups where servers are scattered.</p>
-<h3 id="direct-server-return-dsr">Direct Server Return (DSR)</h3>
+<h3 id="direct-server-return-dsr">Direct Server Return (DSR)<a class="anchor" href="#direct-server-return-dsr" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>For performance-focused setups, DSR preserves the client IP on the inbound path. The load balancer forwards requests without SNAT, but the backend is configured with the VIP on a loopback interface. When responding, the server spoofs the VIP as its source IP, sending packets directly to the client—bypassing the balancer on the return path. This reduces load on the balancer, boosting throughput for bandwidth-heavy apps. The client sees the expected VIP as the source, avoiding disconnection. However, it requires each backend server to have the LB's VIP configured as a loopback address.</p>
-<h4 id="a-deep-dive-into-dsr-using-an-example">A deep dive into DSR using an example</h4>
+<h4 id="a-deep-dive-into-dsr-using-an-example">A deep dive into DSR using an example<a class="anchor" href="#a-deep-dive-into-dsr-using-an-example" aria-hidden="true" tabindex="-1">#</a></h4>
 <ul>
 <li>The load balancer receives a client request destined for its Virtual IP (VIP).</li>
 <li>It forwards the request to a backend server without changing the IP headers (no SNAT or DNAT)—preserving the original source (client IP) and destination (VIP).</li>
@@ -173,9 +183,9 @@ Direct to Client (bypasses LB)
 Client (sees src=VIP ✅)
 
 </code></pre>
-<h3 id="aws-hyperplane">AWS Hyperplane</h3>
+<h3 id="aws-hyperplane">AWS Hyperplane<a class="anchor" href="#aws-hyperplane" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>AWS didn't just build load balancers; they engineered an entire distributed system to handle networking at hyperscale. At the heart of AWS's Network Load Balancer (NLB) is Hyperplane—a sophisticated, software-defined networking (SDN) subsystem integrated into Amazon VPC. It's not a single device but a distributed packet-forwarding engine running on fleets of EC2 instances across Availability Zones, powering services like NLB, NAT Gateway, and even Lambda VPC networking.</p>
-<h4 id="how-hyperplane-works-a-deep-dive">How Hyperplane Works: A Deep Dive</h4>
+<h4 id="how-hyperplane-works-a-deep-dive">How Hyperplane Works: A Deep Dive<a class="anchor" href="#how-hyperplane-works-a-deep-dive" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>Hyperplane creates the illusion of a traditional network while operating in a fully virtualized, distributed environment. Here's the step-by-step magic, focusing on solving the IP mismatch:</p>
 <ol>
 <li>
@@ -255,16 +265,32 @@ Backend Server (src=Backend, dst=C1)
    v
 Client (sees src=VIP, dest=C1 ✅)
 </code></pre>
-<h2 id="conclusion">Conclusion</h2>
+<h2 id="conclusion">Conclusion<a class="anchor" href="#conclusion" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>We've gone from &quot;What's a load balancer?&quot; to cracking the response-routing riddle. Whether you go with SNAT for ease, DSR for raw speed (but only in tight-knit networks), or Hyperplane for cloud elegance, the goal's the same: Keep those connections alive and kicking. Next time you're architecting a system, think about this early—it'll save you headaches down the line :).</p>
 
-    </div>
-</div>
-    </div>
-    <footer class="text-center py-4">
-        <p>&copy; 2025 Darshan N A. All rights reserved.</p>
+  </div>
+  <footer class="post-footer">
+    <p class="post-tags">Filed under <a href="/blogs/tag/loadbalancers.html">LoadBalancers</a>, <a href="/blogs/tag/networking.html">Networking</a>, <a href="/blogs/tag/routing.html">Routing</a></p>
+    <nav class="post-nav" aria-label="More posts">
+<a class="post-nav-link prev" href="/blogs/demystifying-c-lambdastheyre-basically-classes-under-the-hood.html" rel="prev"><span class="post-nav-label">← Older</span><span class="post-nav-title">Demystifying C++ Lambdas: They’re Basically Classes Under the Hood</span></a>
+<a class="post-nav-link next" href="/blogs/navigating-the-linux-kernel-network-stackthe-packet-write-path.html" rel="next"><span class="post-nav-label">Newer →</span><span class="post-nav-title">Navigating the Linux Kernel Network Stack: The Packet Write Path</span></a>
+</nav>
+  </footer>
+</article>
+
+    </main>
+
+    <footer class="site-footer">
+      <span>© 2026 Darshan N A</span>
+      <nav aria-label="Elsewhere">
+        <a href="/resume.html" data-nav="resume">Resume</a>
+
+        <a href="/rss.xml">RSS</a>
+        <a href="https://github.com/darshan-na">GitHub</a>
+        <a href="https://www.linkedin.com/in/darshan-na-a20408234/">LinkedIn</a>
+        <a href="https://x.com/darshan_na">X</a>
+      </nav>
     </footer>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="/assets/js/scripts.js"></script>
+  </div>
 </body>
 </html>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://darshanna.com/</loc></url>
+  <url><loc>https://darshanna.com/blogs/</loc><lastmod>2026-04-11</lastmod></url>
+  <url><loc>https://darshanna.com/blogs/why-databases-use-direct-iothe-hidden-war-of-page-alignment.html</loc><lastmod>2026-04-11</lastmod></url>
+  <url><loc>https://darshanna.com/blogs/navigating-the-linux-kernel-network-stackthe-packet-read-path.html</loc><lastmod>2025-12-20</lastmod></url>
+  <url><loc>https://darshanna.com/blogs/navigating-the-linux-kernel-network-stackthe-packet-write-path.html</loc><lastmod>2025-12-19</lastmod></url>
+  <url><loc>https://darshanna.com/blogs/behind-the-scenes-of-load-balancinguncovering-the-hidden-ip-translation.html</loc><lastmod>2025-09-06</lastmod></url>
+  <url><loc>https://darshanna.com/blogs/demystifying-c-lambdastheyre-basically-classes-under-the-hood.html</loc><lastmod>2025-09-06</lastmod></url>
+  <url><loc>https://darshanna.com/blogs/modifying-private-variables-of-a-struct-in-go-using-unsafe-and-reflect.html</loc><lastmod>2025-01-14</lastmod></url>
+  <url><loc>https://darshanna.com/blogs/deep-dive-into-the-go-runtime-scheduler.html</loc><lastmod>2024-07-13</lastmod></url>
+  <url><loc>https://darshanna.com/projects/</loc></url>
+  <url><loc>https://darshanna.com/projects/zenith.html</loc><lastmod>2025-08</lastmod></url>
+  <url><loc>https://darshanna.com/projects/distributed-tracing-for-microservices.html</loc><lastmod>2023-07</lastmod></url>
+  <url><loc>https://darshanna.com/projects/generic-machine-learning-library-gmll--keras-clone-in-c.html</loc><lastmod>2023-05</lastmod></url>
+  <url><loc>https://darshanna.com/projects/foodflow-insights-a-real-time-and-batch-analytics-for-food-delivery.html</loc><lastmod>2023-04</lastmod></url>
+  <url><loc>https://darshanna.com/projects/microservice-communication-with-rabbitmq.html</loc><lastmod>2023-04</lastmod></url>
+  <url><loc>https://darshanna.com/projects/lung-segmentation-and-computer-aided-rib-suppression-for-consolidation-scoring.html</loc><lastmod>2022-08</lastmod></url>
+  <url><loc>https://darshanna.com/bookshelf.html</loc><lastmod>2026-12-11</lastmod></url>
+  <url><loc>https://darshanna.com/notes.html</loc><lastmod>2026-12-11</lastmod></url>
+  <url><loc>https://darshanna.com/resume.html</loc><lastmod>2026-12-11</lastmod></url>
+  <url><loc>https://darshanna.com/blogs/tag/c.html</loc></url>
+  <url><loc>https://darshanna.com/blogs/tag/golang.html</loc></url>
+  <url><loc>https://darshanna.com/blogs/tag/kernel.html</loc></url>
+  <url><loc>https://darshanna.com/blogs/tag/linux.html</loc></url>
+  <url><loc>https://darshanna.com/blogs/tag/loadbalancers.html</loc></url>
+  <url><loc>https://darshanna.com/blogs/tag/networking.html</loc></url>
+  <url><loc>https://darshanna.com/blogs/tag/os.html</loc></url>
+  <url><loc>https://darshanna.com/blogs/tag/routing.html</loc></url>
+  <url><loc>https://darshanna.com/blogs/tag/schedulers.html</loc></url>
+  <url><loc>https://darshanna.com/blogs/tag/storageengines.html</loc></url>
+  <url><loc>https://darshanna.com/blogs/tag/tcp.html</loc></url>
+</urlset>

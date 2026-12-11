@@ -1,62 +1,98 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Darshan N A</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    
-    <!-- Highlight.js stylesheet (Atom One Dark theme) -->
-    <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
-
-    <!-- Atom One Light -->
-  <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-light.min.css" disabled>
-
-    <!-- Highlight.js library -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-    <!-- Enable auto-detection -->
-    <script>hljs.highlightAll();</script>
-
-    <link href="/assets/css/styles.css" rel="stylesheet">
-    <link rel="icon" type="image/x-icon" href="/images/dna2.ico">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Darshan N A</title>
+  <meta name="description" content="Darshan N A is a software engineer writing about systems programming, Linux internals and distributed systems.">
+  <meta name="author" content="Darshan N A">
+  <link rel="canonical" href="https://darshanna.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Darshan N A">
+  <meta property="og:title" content="Darshan N A">
+  <meta property="og:description" content="Darshan N A is a software engineer writing about systems programming, Linux internals and distributed systems.">
+  <meta property="og:url" content="https://darshanna.com/">
+  <meta name="twitter:card" content="summary">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#FFFCF0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#100F0F" media="(prefers-color-scheme: dark)">
+  <link rel="alternate" type="application/rss+xml" title="Darshan N A" href="/rss.xml">
+  <link rel="icon" href="/images/dna2.ico">
+  <link rel="preload" href="/assets/fonts/source-serif-4-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/css/styles.css?v=3528eded">
+  <script>
+    /* Apply the saved (or system) theme before first paint to avoid a flash. */
+    (function () {
+      var t; try { t = localStorage.getItem('theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+  <script src="/assets/js/highlight.min.js?v=3528eded" defer></script>
+  <script src="/assets/js/scripts.js?v=3528eded" defer></script>
 </head>
-<body>
-    <nav class="navbar navbar-expand-lg">
-        <div class="container">
-            <a class="navbar-brand" href="/">Darshan N A</a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item"><a class="nav-link" href="/index.html">About</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/projects/index.html">Projects</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/blogs/index.html">Blogs</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/rss.xml">RSS</a></li>
-                    <li class="nav-item">
-                        <a class="nav-link theme-toggle" id="theme-toggle" href="#" title="Toggle theme">🔆</a>
-                    </li>
-                </ul>
-            </div>
-        </div>
-    </nav>
-    <div class="container mt-5">
-        <div class="row">
-    <div class="col-md-8 offset-md-2">
-        <h1 id="hey-im-darshan">Hey, I'm Darshan</h1>
-<p>I’m a <strong>Software Engineer</strong> based in Bengaluru, India. I currently work at <a href="https://www.couchbase.com/">Couchbase</a> on <strong>Cross Data Center Replication</strong> (<a href="https://github.com/couchbase/goxdcr">goxdcr</a>) and also contribute to the backend of our cloud product, <a href="https://www.couchbase.com/products/capella/">Capella</a>. I’ve been part of Couchbase since <strong>January 2024</strong>.</p>
-<p>Beyond work, I enjoy coding for fun—mostly in <strong>C++</strong> and <strong>Go</strong>—and I’ve also explored languages like <strong>Python</strong> and <strong>Java</strong>. My passion lies in <strong>systems programming</strong>, and I’m particularly enthusiastic about <strong>distributed systems</strong> and <strong>cloud technologies</strong>. Most of my work can be found on my <a href="https://github.com/darshan-na">GitHub</a>.</p>
-<p>Outside of tech, I try to stay active and am currently aiming to run <strong>five days a week</strong>. Earlier, I used to <strong>speed skate</strong> and even participated in <strong>state-level championships</strong>.</p>
-<p>Find me on <a href="https://github.com/darshan-na">Github</a>, <a href="https://x.com/darshan_na">X</a>, <a href="https://www.linkedin.com/in/darshan-na-a20408234/">Linkedin</a>, <a href="mailto:darshan.na185@gmail.com">Email</a></p>
+<body data-section="home">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="page">
+    <header class="site-header">
+      <a class="site-name" href="/">Darshan N A</a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/blogs/" data-nav="blog">Blog</a>
+        <a href="/projects/" data-nav="projects">Projects</a>
+        <a href="/notes.html" data-nav="notes">Notes</a>
 
-    </div>
+        <button class="theme-toggle" type="button" aria-label="Toggle dark mode">
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.1A8.5 8.5 0 0 1 9.9 3.5a8.5 8.5 0 1 0 10.6 10.6z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>
+        </button>
+      </nav>
+    </header>
+
+    <main id="main">
+<div class="prose intro">
+<h1 id="hey-im-darshan">Hey, I'm Darshan</h1>
+<p>I'm a <strong>software engineer</strong> in Bengaluru, India, focused on <strong>database internals</strong>. At <a href="https://aerospike.com/">Aerospike</a> my work spans the core server, written in C: query, indexing, clustering and storage, my favourite. Before that, I was at <a href="https://www.couchbase.com/">Couchbase</a> from 2024 to 2026, building <strong>cross-cluster replication</strong> (<a href="https://github.com/couchbase/goxdcr">goxdcr</a>) at terabyte scale.</p>
+<p>Right now my goal is to become a better <strong>systems engineer</strong> and to go deep into <strong>ML inference</strong>. This blog is where I write up what I learn along the way. I mostly code in C, C++ and Go, and most of it ends up on my <a href="https://github.com/darshan-na">GitHub</a>.</p>
+<p>Outside of tech, I try to stay active and am currently aiming to run <strong>five days a week</strong>. Earlier, I used to <strong>speed skate</strong> and even participated in <strong>state-level championships</strong>.</p>
+<p>Find me on <a href="https://github.com/darshan-na">GitHub</a>, <a href="https://x.com/darshan_na">X</a>, <a href="https://www.linkedin.com/in/darshan-na-a20408234/">LinkedIn</a>, <a href="mailto:darshan.na185@gmail.com">Email</a>, or see my <a href="/resume.html">resume</a> and <a href="/bookshelf.html">bookshelf</a>.</p>
+
 </div>
-    </div>
-    <footer class="text-center py-4">
-        <p>&copy; 2025 Darshan N A. All rights reserved.</p>
+<section class="home-section" aria-labelledby="recent-writing">
+  <h2 class="section-label" id="recent-writing">Recent writing</h2>
+  <ol class="entries">
+<li class="entry">
+<div class="entry-head"><a class="entry-title" href="/blogs/why-databases-use-direct-iothe-hidden-war-of-page-alignment.html">Why Databases Use Direct I/O: The Hidden War of Page Alignment</a><time class="entry-date" datetime="2026-04-11">Apr 11, 2026</time></div>
+</li>
+<li class="entry">
+<div class="entry-head"><a class="entry-title" href="/blogs/navigating-the-linux-kernel-network-stackthe-packet-read-path.html">Navigating the Linux Kernel Network Stack: The Packet Read Path</a><time class="entry-date" datetime="2025-12-20">Dec 20, 2025</time></div>
+</li>
+<li class="entry">
+<div class="entry-head"><a class="entry-title" href="/blogs/navigating-the-linux-kernel-network-stackthe-packet-write-path.html">Navigating the Linux Kernel Network Stack: The Packet Write Path</a><time class="entry-date" datetime="2025-12-19">Dec 19, 2025</time></div>
+</li>
+<li class="entry">
+<div class="entry-head"><a class="entry-title" href="/blogs/behind-the-scenes-of-load-balancinguncovering-the-hidden-ip-translation.html">Behind the Scenes of Load Balancing: Uncovering the Hidden IP Translation</a><time class="entry-date" datetime="2025-09-06">Sep 6, 2025</time></div>
+</li>
+<li class="entry">
+<div class="entry-head"><a class="entry-title" href="/blogs/demystifying-c-lambdastheyre-basically-classes-under-the-hood.html">Demystifying C++ Lambdas: They’re Basically Classes Under the Hood</a><time class="entry-date" datetime="2025-09-06">Sep 6, 2025</time></div>
+</li>
+</ol>
+
+  <p class="more-link"><a href="/blogs/">All posts</a></p>
+</section>
+
+    </main>
+
+    <footer class="site-footer">
+      <span>© 2026 Darshan N A</span>
+      <nav aria-label="Elsewhere">
+        <a href="/resume.html" data-nav="resume">Resume</a>
+
+        <a href="/rss.xml">RSS</a>
+        <a href="https://github.com/darshan-na">GitHub</a>
+        <a href="https://www.linkedin.com/in/darshan-na-a20408234/">LinkedIn</a>
+        <a href="https://x.com/darshan_na">X</a>
+      </nav>
     </footer>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="/assets/js/scripts.js"></script>
+  </div>
 </body>
 </html>

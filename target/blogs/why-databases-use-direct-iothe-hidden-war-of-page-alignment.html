@@ -1,52 +1,62 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Why Databases use Direct I/O:The Hidden War of Page Alignment</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    
-    <!-- Highlight.js stylesheet (Atom One Dark theme) -->
-    <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
-
-    <!-- Atom One Light -->
-  <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-light.min.css" disabled>
-
-    <!-- Highlight.js library -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-    <!-- Enable auto-detection -->
-    <script>hljs.highlightAll();</script>
-
-    <link href="/assets/css/styles.css" rel="stylesheet">
-    <link rel="icon" type="image/x-icon" href="/images/dna2.ico">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Why Databases Use Direct I/O: The Hidden War of Page Alignment · Darshan N A</title>
+  <meta name="description" content="Direct I/O isn&#39;t just about saving a memory copy—it&#39;s about stopping your OS from &#39;shredding&#39; your data into a performance nightmare.">
+  <meta name="author" content="Darshan N A">
+  <link rel="canonical" href="https://darshanna.com/blogs/why-databases-use-direct-iothe-hidden-war-of-page-alignment.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Darshan N A">
+  <meta property="og:title" content="Why Databases Use Direct I/O: The Hidden War of Page Alignment">
+  <meta property="og:description" content="Direct I/O isn&#39;t just about saving a memory copy—it&#39;s about stopping your OS from &#39;shredding&#39; your data into a performance nightmare.">
+  <meta property="og:url" content="https://darshanna.com/blogs/why-databases-use-direct-iothe-hidden-war-of-page-alignment.html">
+  <meta name="twitter:card" content="summary">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#FFFCF0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#100F0F" media="(prefers-color-scheme: dark)">
+  <link rel="alternate" type="application/rss+xml" title="Darshan N A" href="/rss.xml">
+  <link rel="icon" href="/images/dna2.ico">
+  <link rel="preload" href="/assets/fonts/source-serif-4-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/css/styles.css?v=3528eded">
+  <script>
+    /* Apply the saved (or system) theme before first paint to avoid a flash. */
+    (function () {
+      var t; try { t = localStorage.getItem('theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+  <script src="/assets/js/highlight.min.js?v=3528eded" defer></script>
+  <script src="/assets/js/scripts.js?v=3528eded" defer></script>
 </head>
-<body>
-    <nav class="navbar navbar-expand-lg">
-        <div class="container">
-            <a class="navbar-brand" href="/">Darshan N A</a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item"><a class="nav-link" href="/index.html">About</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/projects/index.html">Projects</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/blogs/index.html">Blogs</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/rss.xml">RSS</a></li>
-                    <li class="nav-item">
-                        <a class="nav-link theme-toggle" id="theme-toggle" href="#" title="Toggle theme">🔆</a>
-                    </li>
-                </ul>
-            </div>
-        </div>
-    </nav>
-    <div class="container mt-5">
-        <div class="row">
-    <div class="col-md-8 offset-md-2">
-        <h1>Why Databases use Direct I/O:The Hidden War of Page Alignment</h1>
-        <p>Direct I/O isn't just about saving a memory copy—it's about stopping your OS from &quot;shredding&quot; your data into a performance nightmare. In the world of high-performance engineering, there is a constant battle between three players who cannot agree on the size of a &quot;box&quot;: your Database, your Operating System, and your Hardware. When these sizes don't match, you don't just lose speed; you trigger a &quot;Read-Modify-Write&quot; death spiral that risks your data. This is the story of how Databases use Direct I/O to bypass the middleman and the clever, often expensive tricks they employ to survive the dreaded &quot;Torn Page.&quot;</p>
-<h2 id="1-the-anatomy-of-an-efficiency-nightmare">1. The Anatomy of an Efficiency Nightmare</h2>
+<body data-section="blog">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="page">
+    <header class="site-header">
+      <a class="site-name" href="/">Darshan N A</a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/blogs/" data-nav="blog" aria-current="page">Blog</a>
+        <a href="/projects/" data-nav="projects">Projects</a>
+        <a href="/notes.html" data-nav="notes">Notes</a>
+
+        <button class="theme-toggle" type="button" aria-label="Toggle dark mode">
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.1A8.5 8.5 0 0 1 9.9 3.5a8.5 8.5 0 1 0 10.6 10.6z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>
+        </button>
+      </nav>
+    </header>
+
+    <main id="main">
+<article class="post">
+  <header class="post-header">
+    <h1>Why Databases Use Direct I/O: The Hidden War of Page Alignment</h1>
+    <p class="post-meta"><time datetime="2026-04-11">Apr 11, 2026</time><span class="sep">·</span>3 min read</p>
+  </header>
+  <div class="prose">
+<p>Direct I/O isn't just about saving a memory copy—it's about stopping your OS from &quot;shredding&quot; your data into a performance nightmare. In the world of high-performance engineering, there is a constant battle between three players who cannot agree on the size of a &quot;box&quot;: your Database, your Operating System, and your Hardware. When these sizes don't match, you don't just lose speed; you trigger a &quot;Read-Modify-Write&quot; death spiral that risks your data. This is the story of how Databases use Direct I/O to bypass the middleman and the clever, often expensive tricks they employ to survive the dreaded &quot;Torn Page.&quot;</p>
+<h2 id="1-the-anatomy-of-an-efficiency-nightmare">1. The Anatomy of an Efficiency Nightmare<a class="anchor" href="#1-the-anatomy-of-an-efficiency-nightmare" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Imagine this specific, messy stack:</p>
 <ul>
 <li>Database Page: 16KB (Optimized for B-tree indexes)</li>
@@ -54,13 +64,13 @@
 <li>Filesystem Block: 2KB (How the software organizes the disk)</li>
 <li>Physical Disk Sector: 8KB (Modern &quot;Advanced Format&quot; hardware)</li>
 </ul>
-<h3 id="the-quotbufferedquot-path-the-shredder">The &quot;Buffered&quot; Path (The Shredder)</h3>
+<h3 id="the-quotbufferedquot-path-the-shredder">The &quot;Buffered&quot; Path (The Shredder)<a class="anchor" href="#the-quotbufferedquot-path-the-shredder" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>Without Direct I/O, the OS is the middleman. When the DB writes 16KB, the OS &quot;shreds&quot; it into eight separate 2KB write commands to fit the filesystem logic.The 8KB Disk Controller receives these tiny 2KB snippets. Since it can only physically write 8KB at a time, it must perform a Read-Modify-Write (RMW) cycle for every snippet. To save 16KB of data, your disk might physically move 128KB (8 reads + 8 writes). Performance drops to 1/8th of the drive's potential.</p>
-<h3 id="the-quotdirect-i-oquot-path-surgical">The &quot;Direct I/O&quot; Path (Surgical)</h3>
+<h3 id="the-quotdirect-i-oquot-path-surgical">The &quot;Direct I/O&quot; Path (Surgical)<a class="anchor" href="#the-quotdirect-i-oquot-path-surgical" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>Direct I/O bypasses the &quot;shredder.&quot; It hands the Disk Controller one single 16KB command. The Controller sees this perfectly covers two 8KB physical sectors. It &quot;blasts&quot; the data onto the disk in two clean moves. No reading, no modifying—just pure hardware speed.</p>
-<h2 id="2-contiguous-vs-non-contiguous-writes">2. Contiguous vs. Non-Contiguous Writes</h2>
+<h2 id="2-contiguous-vs-non-contiguous-writes">2. Contiguous vs. Non-Contiguous Writes<a class="anchor" href="#2-contiguous-vs-non-contiguous-writes" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Direct I/O is the engine, but contiguous space is the fuel. If the filesystem fragments your file, even Direct I/O is forced into a slow, risky &quot;Scatter-Gather&quot; dance.</p>
-<table>
+<div class="table-wrap"><table>
 <thead>
 <tr>
 <th>Scenario</th>
@@ -100,35 +110,50 @@
 <td>LOW: Fragmentation breaks the &quot;atomic&quot; hardware path.</td>
 </tr>
 </tbody>
-</table>
-<h2 id="3-the-quottorn-pagequot-horror-story">3. The &quot;Torn Page&quot; Horror Story</h2>
+</table></div>
+<h2 id="3-the-quottorn-pagequot-horror-story">3. The &quot;Torn Page&quot; Horror Story<a class="anchor" href="#3-the-quottorn-pagequot-horror-story" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Even with perfect alignment, a 16KB Database page requires two physical 8KB writes. If the power fails after the first 8KB write but before the second, you have a Torn Page: half new data, half old data. The checksums won't match, the fingerprint is broken, and your database is now corrupted.</p>
-<h2 id="4-how-the-giants-solve-it">4. How the Giants Solve It</h2>
+<h2 id="4-how-the-giants-solve-it">4. How the Giants Solve It<a class="anchor" href="#4-how-the-giants-solve-it" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Database companies have engineered different &quot;safety nets&quot; to survive the fact that hardware isn't always atomic.</p>
-<h3 id="a-the-doublewrite-buffer-mysql-innodb">A. The Doublewrite Buffer (MySQL/InnoDB)</h3>
+<h3 id="a-the-doublewrite-buffer-mysql-innodb">A. The Doublewrite Buffer (MySQL/InnoDB)<a class="anchor" href="#a-the-doublewrite-buffer-mysql-innodb" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>MySQL doesn't trust the hardware. Before writing to the actual data file, it writes the 16KB page to a &quot;Safe Zone&quot; (the Doublewrite Buffer) and performs an fsync().</p>
 <ul>
 <li>The Logic: If the power fails while writing to the Main File, the DB recovers by grabbing the &quot;backup&quot; copy from the Safe Zone.</li>
 <li>The Cost: You write every piece of data twice—a &quot;paranoia tax&quot; for data integrity.</li>
 </ul>
-<h3 id="b-copy-on-write-mongodb-wiredtiger-zfs">B. Copy-on-Write (MongoDB/WiredTiger/ZFS)</h3>
+<h3 id="b-copy-on-write-mongodb-wiredtiger-zfs">B. Copy-on-Write (MongoDB/WiredTiger/ZFS)<a class="anchor" href="#b-copy-on-write-mongodb-wiredtiger-zfs" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>Modern systems like WiredTiger or the ZFS filesystem use a Copy-on-Write (CoW) approach.</p>
 <ul>
 <li>The Logic: They never overwrite old data. They write the new 16KB version to a fresh location.</li>
 <li>The Safety: Only once the new 16KB is 100% secure does the database update a &quot;pointer.&quot; If the power fails during the write, the pointer still points to the old, perfect version.</li>
 </ul>
-<h3 id="c-atomic-write-units-aws-nitro-enterprise-ssds">C. Atomic Write Units (AWS Nitro / Enterprise SSDs)</h3>
+<h3 id="c-atomic-write-units-aws-nitro-enterprise-ssds">C. Atomic Write Units (AWS Nitro / Enterprise SSDs)<a class="anchor" href="#c-atomic-write-units-aws-nitro-enterprise-ssds" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>Cloud providers have moved the solution into hardware. These drives have internal capacitors (mini-batteries) that provide enough juice to finish a 16KB write even if the plug is pulled. This allows databases to safely disable the Doublewrite Buffer, doubling their write throughput.</p>
-<h2 id="conclusion-alignment-is-everything">Conclusion: Alignment is Everything</h2>
+<h2 id="conclusion-alignment-is-everything">Conclusion: Alignment is Everything<a class="anchor" href="#conclusion-alignment-is-everything" aria-hidden="true" tabindex="-1">#</a></h2>
 <p>Direct I/O isn't just a &quot;zero-copy&quot; optimization trick. In scenarios where the block/page sizes are different, bypassing the OS Page Cache, the database prevents the kernel from &quot;shredding&quot; its structured pages into unaligned, fragmented chunks. This doesn't just save CPU cycles; it protects the disk from the Read-Modify-Write death spiral. However, Direct I/O is only half the battle. To truly defeat the &quot;Torn Page,&quot; the database must ensure its internal page sizes are perfect multiples of the hardware's physical sectors. When these layers finally speak the same language, the &quot;taxes&quot; like Doublewrite Buffers can finally be eliminated, letting your data move at the true, unhindered speed of the silicon.</p>
 
-    </div>
-</div>
-    </div>
-    <footer class="text-center py-4">
-        <p>&copy; 2025 Darshan N A. All rights reserved.</p>
+  </div>
+  <footer class="post-footer">
+    <p class="post-tags">Filed under <a href="/blogs/tag/os.html">OS</a>, <a href="/blogs/tag/storageengines.html">StorageEngines</a></p>
+    <nav class="post-nav" aria-label="More posts">
+<a class="post-nav-link prev" href="/blogs/navigating-the-linux-kernel-network-stackthe-packet-read-path.html" rel="prev"><span class="post-nav-label">← Older</span><span class="post-nav-title">Navigating the Linux Kernel Network Stack: The Packet Read Path</span></a>
+</nav>
+  </footer>
+</article>
+
+    </main>
+
+    <footer class="site-footer">
+      <span>© 2026 Darshan N A</span>
+      <nav aria-label="Elsewhere">
+        <a href="/resume.html" data-nav="resume">Resume</a>
+
+        <a href="/rss.xml">RSS</a>
+        <a href="https://github.com/darshan-na">GitHub</a>
+        <a href="https://www.linkedin.com/in/darshan-na-a20408234/">LinkedIn</a>
+        <a href="https://x.com/darshan_na">X</a>
+      </nav>
     </footer>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="/assets/js/scripts.js"></script>
+  </div>
 </body>
 </html>

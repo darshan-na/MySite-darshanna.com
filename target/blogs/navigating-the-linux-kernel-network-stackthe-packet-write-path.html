@@ -1,52 +1,62 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Navigating the Linux Kernel Network Stack:The Packet Write Path</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    
-    <!-- Highlight.js stylesheet (Atom One Dark theme) -->
-    <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
-
-    <!-- Atom One Light -->
-  <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-light.min.css" disabled>
-
-    <!-- Highlight.js library -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-    <!-- Enable auto-detection -->
-    <script>hljs.highlightAll();</script>
-
-    <link href="/assets/css/styles.css" rel="stylesheet">
-    <link rel="icon" type="image/x-icon" href="/images/dna2.ico">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Navigating the Linux Kernel Network Stack: The Packet Write Path · Darshan N A</title>
+  <meta name="description" content="An in-depth exploration of the Linux kernel&#39;s network stack, tracing the journey of a packet from user-space write() to the network interface, covering VFS, socket, transport, and driver layers.">
+  <meta name="author" content="Darshan N A">
+  <link rel="canonical" href="https://darshanna.com/blogs/navigating-the-linux-kernel-network-stackthe-packet-write-path.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Darshan N A">
+  <meta property="og:title" content="Navigating the Linux Kernel Network Stack: The Packet Write Path">
+  <meta property="og:description" content="An in-depth exploration of the Linux kernel&#39;s network stack, tracing the journey of a packet from user-space write() to the network interface, covering VFS, socket, transport, and driver layers.">
+  <meta property="og:url" content="https://darshanna.com/blogs/navigating-the-linux-kernel-network-stackthe-packet-write-path.html">
+  <meta name="twitter:card" content="summary">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#FFFCF0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#100F0F" media="(prefers-color-scheme: dark)">
+  <link rel="alternate" type="application/rss+xml" title="Darshan N A" href="/rss.xml">
+  <link rel="icon" href="/images/dna2.ico">
+  <link rel="preload" href="/assets/fonts/source-serif-4-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/css/styles.css?v=3528eded">
+  <script>
+    /* Apply the saved (or system) theme before first paint to avoid a flash. */
+    (function () {
+      var t; try { t = localStorage.getItem('theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+  <script src="/assets/js/highlight.min.js?v=3528eded" defer></script>
+  <script src="/assets/js/scripts.js?v=3528eded" defer></script>
 </head>
-<body>
-    <nav class="navbar navbar-expand-lg">
-        <div class="container">
-            <a class="navbar-brand" href="/">Darshan N A</a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item"><a class="nav-link" href="/index.html">About</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/projects/index.html">Projects</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/blogs/index.html">Blogs</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/rss.xml">RSS</a></li>
-                    <li class="nav-item">
-                        <a class="nav-link theme-toggle" id="theme-toggle" href="#" title="Toggle theme">🔆</a>
-                    </li>
-                </ul>
-            </div>
-        </div>
-    </nav>
-    <div class="container mt-5">
-        <div class="row">
-    <div class="col-md-8 offset-md-2">
-        <h1>Navigating the Linux Kernel Network Stack:The Packet Write Path</h1>
-        <p>When an application calls <code>write()</code> on a socket, it triggers a deep journey inside the Linux kernel. What looks like a simple function call actually flows through the VFS layer, socket abstractions, security checks, protocol handlers, and packet-construction logic before anything ever reaches the network interface. In this first part of the series, we break down the <strong>write</strong> path piece by piece.</p>
-<h2 id="table-of-contents">Table of Contents</h2>
+<body data-section="blog">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="page">
+    <header class="site-header">
+      <a class="site-name" href="/">Darshan N A</a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="/blogs/" data-nav="blog" aria-current="page">Blog</a>
+        <a href="/projects/" data-nav="projects">Projects</a>
+        <a href="/notes.html" data-nav="notes">Notes</a>
+
+        <button class="theme-toggle" type="button" aria-label="Toggle dark mode">
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.1A8.5 8.5 0 0 1 9.9 3.5a8.5 8.5 0 1 0 10.6 10.6z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>
+        </button>
+      </nav>
+    </header>
+
+    <main id="main">
+<article class="post">
+  <header class="post-header">
+    <h1>Navigating the Linux Kernel Network Stack: The Packet Write Path</h1>
+    <p class="post-meta"><time datetime="2025-12-19">Dec 19, 2025</time><span class="sep">·</span>22 min read</p>
+  </header>
+  <div class="prose">
+<p>When an application calls <code>write()</code> on a socket, it triggers a deep journey inside the Linux kernel. What looks like a simple function call actually flows through the VFS layer, socket abstractions, security checks, protocol handlers, and packet-construction logic before anything ever reaches the network interface. In this first part of the series, we break down the <strong>write</strong> path piece by piece.</p>
+<h2 id="table-of-contents">Table of Contents<a class="anchor" href="#table-of-contents" aria-hidden="true" tabindex="-1">#</a></h2>
 <ol>
 <li><a href="#1-the-syscall-transition-from-user-space-to-kernel">The Syscall Transition: From User Space to Kernel</a></li>
 <li><a href="#2-resolving-the-file-descriptor-sys-write-and-ksys-write">Resolving the File Descriptor: sys_write() and ksys_write()</a></li>
@@ -60,7 +70,7 @@
 <li><a href="#10-from-tcp-to-the-wire-the-transmit-path">From TCP to the Wire: The Transmit Path</a></li>
 </ol>
 <hr />
-<h3 id="1-the-syscall-transition-from-user-space-to-kernel">1. The Syscall Transition: From User Space to Kernel</h3>
+<h3 id="1-the-syscall-transition-from-user-space-to-kernel">1. The Syscall Transition: From User Space to Kernel<a class="anchor" href="#1-the-syscall-transition-from-user-space-to-kernel" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>When an application calls <code>write(fd, buf, len)</code>, the CPU is still running in user mode. To enter the kernel, the C library (glibc) issues a <code>syscall</code> instruction (on x86-64). This triggers a controlled transition:</p>
 <ul>
 <li>The CPU traps on <code>syscall</code> and switches from user mode → kernel mode</li>
@@ -79,7 +89,7 @@ sys_write()
 </code></pre>
 <p>Inside <code>sys_write()</code>, the kernel starts by figuring out what kind of object the file descriptor refers to. If it's a socket, the call gets routed into the networking stack. That's where things get interesting.</p>
 <hr />
-<h3 id="2-resolving-the-file-descriptor-sys-write-and-ksys-write">2. Resolving the File Descriptor: sys_write and ksys_write</h3>
+<h3 id="2-resolving-the-file-descriptor-sys-write-and-ksys-write">2. Resolving the File Descriptor: sys_write and ksys_write<a class="anchor" href="#2-resolving-the-file-descriptor-sys-write-and-ksys-write" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>A file descriptor is just an integer. The kernel's job is to turn it into a usable kernel object. <code>sys_write()</code> does some quick sanity checks and then hands off to its workhorse, <code>ksys_write()</code>:</p>
 <pre><code class="language-c">ssize_t sys_write(unsigned int fd, const char __user *buf, size_t count)
 {
@@ -87,7 +97,7 @@ sys_write()
     return ksys_write(fd, buf, count);
 }
 </code></pre>
-<h4 id="looking-up-the-file-descriptor">Looking up the file descriptor</h4>
+<h4 id="looking-up-the-file-descriptor">Looking up the file descriptor<a class="anchor" href="#looking-up-the-file-descriptor" aria-hidden="true" tabindex="-1">#</a></h4>
 <p><code>ksys_write()</code> uses <code>fdget_pos()</code> to retrieve the <code>struct file</code> corresponding to the file descriptor:</p>
 <pre><code class="language-c">ssize_t ksys_write(unsigned int fd, const char __user *buf, size_t count)
 {
@@ -101,7 +111,7 @@ sys_write()
 }
 </code></pre>
 <p>This is the moment the kernel learns what it's dealing with — a regular file, a pipe, a device, or in our case, a socket.</p>
-<h4 id="whats-inside-struct-file">What's inside <code>struct file</code>?</h4>
+<h4 id="whats-inside-struct-file">What's inside <code>struct file</code>?<a class="anchor" href="#whats-inside-struct-file" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>Here's a simplified view of the structure:</p>
 <pre><code class="language-c">struct file {
     const struct file_operations *f_op;  // Operations table (read/write/ioctl, etc.)
@@ -115,13 +125,13 @@ sys_write()
 };
 </code></pre>
 <p>The key field here is <code>f_op</code> — it points to a table of function pointers that tell the kernel <em>how</em> to read, write, or otherwise interact with this object. For sockets, this table is <code>socket_file_ops</code>.</p>
-<h4 id="handing-off-to-vfs">Handing off to VFS</h4>
+<h4 id="handing-off-to-vfs">Handing off to VFS<a class="anchor" href="#handing-off-to-vfs" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>With <code>struct file</code> in hand, <code>ksys_write()</code> calls:</p>
 <pre><code class="language-c">ret = vfs_write(file, buf, count, &amp;pos);
 </code></pre>
 <p>The Virtual File System (VFS) acts as a dispatcher. It doesn't know or care whether you're writing to a disk file, a terminal, or a network socket. It simply calls the appropriate handler via the operations table. For sockets, this is where we leave the generic file world and enter the networking subsystem.</p>
 <hr />
-<h3 id="3-vfs-dispatches-to-the-socket-layer">3. VFS Dispatches to the Socket Layer</h3>
+<h3 id="3-vfs-dispatches-to-the-socket-layer">3. VFS Dispatches to the Socket Layer<a class="anchor" href="#3-vfs-dispatches-to-the-socket-layer" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>Once <code>vfs_write()</code> has the <code>struct file</code>, it performs a dynamic dispatch through the file's operations table:</p>
 <pre><code class="language-c">ret = file-&gt;f_op-&gt;write_iter(file, &amp;iter);
 </code></pre>
@@ -130,7 +140,7 @@ sys_write()
 socket_file_ops.write_iter = sock_write_iter;
 </code></pre>
 <p>So <code>write_iter()</code> resolves to <code>sock_write_iter()</code> — our entry point into socket land.</p>
-<h4 id="sock-write-iter-the-vfs-to-socket-bridge"><code>sock_write_iter()</code> — The VFS-to-Socket Bridge</h4>
+<h4 id="sock-write-iter-the-vfs-to-socket-bridge"><code>sock_write_iter()</code> — The VFS-to-Socket Bridge<a class="anchor" href="#sock-write-iter-the-vfs-to-socket-bridge" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>This function is a thin wrapper. It extracts the socket from the file and forwards the data:</p>
 <pre><code class="language-c">ssize_t sock_write_iter(struct file *file, struct iov_iter *from)
 {
@@ -140,9 +150,9 @@ socket_file_ops.write_iter = sock_write_iter;
 </code></pre>
 <p>Notice how <code>private_data</code> in <code>struct file</code> now becomes meaningful — it holds a pointer to <code>struct socket</code>. This is the glue between the VFS abstraction and the actual networking object.</p>
 <hr />
-<h3 id="4-the-socket-layer-struct-socket-and-protocol-operations">4. The Socket Layer: struct socket and Protocol Operations</h3>
+<h3 id="4-the-socket-layer-struct-socket-and-protocol-operations">4. The Socket Layer: struct socket and Protocol Operations<a class="anchor" href="#4-the-socket-layer-struct-socket-and-protocol-operations" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>We've now entered the socket layer. This is an intermediate abstraction that sits between the VFS and the actual transport protocols like TCP or UDP.</p>
-<h4 id="what-is-struct-socket">What is <code>struct socket</code>?</h4>
+<h4 id="what-is-struct-socket">What is <code>struct socket</code>?<a class="anchor" href="#what-is-struct-socket" aria-hidden="true" tabindex="-1">#</a></h4>
 <pre><code class="language-c">struct socket {
     socket_state      state;     // SS_CONNECTED, SS_UNCONNECTED, etc.
     short             type;      // SOCK_STREAM, SOCK_DGRAM
@@ -159,7 +169,7 @@ socket_file_ops.write_iter = sock_write_iter;
 <li><strong><code>ops</code></strong>: A table of socket-level operations (connect, accept, sendmsg, etc.)</li>
 <li><strong><code>sk</code></strong>: A pointer to <code>struct sock</code>, which holds the actual protocol state</li>
 </ul>
-<h4 id="what-are-proto-ops">What are <code>proto_ops</code>?</h4>
+<h4 id="what-are-proto-ops">What are <code>proto_ops</code>?<a class="anchor" href="#what-are-proto-ops" aria-hidden="true" tabindex="-1">#</a></h4>
 <p><code>proto_ops</code> defines the <strong>socket layer</strong> interface — the operations you can perform on a socket from user space:</p>
 <pre><code class="language-c">struct proto_ops {
     int (*sendmsg)(struct socket *, struct msghdr *, size_t);
@@ -173,7 +183,7 @@ socket_file_ops.write_iter = sock_write_iter;
 <p>Think of <code>proto_ops</code> as the BSD socket API(Berkeley sockets) translated into kernel function pointers. When you call <code>connect()</code> from user space, it eventually lands on <code>sock-&gt;ops-&gt;connect()</code>.</p>
 <p>For TCP sockets, <code>ops</code> points to <code>inet_stream_ops</code>. For UDP, it's <code>inet_dgram_ops</code>.</p>
 <hr />
-<h3 id="5-security-checks-and-dispatch-sock-sendmsg">5. Security Checks and Dispatch: sock_sendmsg</h3>
+<h3 id="5-security-checks-and-dispatch-sock-sendmsg">5. Security Checks and Dispatch: sock_sendmsg<a class="anchor" href="#5-security-checks-and-dispatch-sock-sendmsg" aria-hidden="true" tabindex="-1">#</a></h3>
 <p><code>sock_sendmsg()</code> is protocol-agnostic. It handles the common concerns before handing off to the specific transport:</p>
 <ol>
 <li><strong>Validates the socket state</strong> — Is it connected? Was the connection closed?</li>
@@ -185,9 +195,9 @@ socket_file_ops.write_iter = sock_write_iter;
 </code></pre>
 <p>For a TCP socket, <code>sock-&gt;ops</code> points to <code>inet_stream_ops</code>, so this call resolves to <code>inet_sendmsg()</code>, which eventually calls into TCP-specific code.</p>
 <hr />
-<h3 id="6-entering-the-transport-layer-struct-sock-and-struct-proto">6. Entering the Transport Layer: struct sock and struct proto</h3>
+<h3 id="6-entering-the-transport-layer-struct-sock-and-struct-proto">6. Entering the Transport Layer: struct sock and struct proto<a class="anchor" href="#6-entering-the-transport-layer-struct-sock-and-struct-proto" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>We've passed through VFS and the socket layer. Now we're entering the transport layer — this is where TCP, UDP, and other protocols actually live.</p>
-<h4 id="what-is-struct-sock">What is <code>struct sock</code>?</h4>
+<h4 id="what-is-struct-sock">What is <code>struct sock</code>?<a class="anchor" href="#what-is-struct-sock" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>While <code>struct socket</code> is a high-level BSD socket abstraction, <code>struct sock</code> is the <strong>core networking object</strong>. It holds protocol state, buffers, memory accounting, and everything the kernel needs to manage a network connection:</p>
 <pre><code class="language-c">struct sock {
     /* Protocol identity */
@@ -221,7 +231,7 @@ socket_file_ops.write_iter = sock_write_iter;
 };
 </code></pre>
 <p>The most important field for our journey is <code>sk_prot</code> — this points to <code>struct proto</code>, the transport-layer operations table.</p>
-<h4 id="what-is-struct-proto">What is <code>struct proto</code>?</h4>
+<h4 id="what-is-struct-proto">What is <code>struct proto</code>?<a class="anchor" href="#what-is-struct-proto" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>If <code>proto_ops</code> is the socket-layer interface, then <code>struct proto</code> is the <strong>transport-layer interface</strong>. It's where TCP and UDP actually differ:</p>
 <pre><code class="language-c">struct proto {
     const char *name;  // &quot;TCP&quot;, &quot;UDP&quot;, etc.
@@ -247,7 +257,7 @@ socket_file_ops.write_iter = sock_write_iter;
 </code></pre>
 <p>For TCP, <code>sk_prot</code> points to <code>tcp_prot</code>, so <code>sk-&gt;sk_prot-&gt;sendmsg</code> eventually resolves to <code>tcp_sendmsg()</code>. This is where the kernel starts building TCP segments, managing sequence numbers, handling congestion control, and doing all the things that make TCP... TCP.</p>
 <hr />
-<h3 id="putting-it-all-together">Putting It All Together</h3>
+<h3 id="putting-it-all-together">Putting It All Together<a class="anchor" href="#putting-it-all-together" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>Let's trace the complete path from user space to the transport layer:</p>
 <pre><code>write(fd, buf, len)                    [User Space]
     ↓ syscall
@@ -274,7 +284,7 @@ tcp_sendmsg()                          [Transport Layer: TCP]
 <p>Now that we have a clear understanding of how the data reaches the transport layer, let's dive into <code>tcp_sendmsg()</code> and explore how the kernel actually builds packets and hands them off to the IP layer.</p>
 <p>But first — <code>tcp_sendmsg()</code> doesn't just copy bytes around. It creates <em>packet structures</em> that will travel through every layer of the stack, accumulating headers as they go. To understand what TCP does with your data, we need to meet the data structure that carries every packet through the kernel.</p>
 <hr />
-<h3 id="7-the-packet-container-struct-sk-buff">7. The Packet Container: struct sk_buff</h3>
+<h3 id="7-the-packet-container-struct-sk-buff">7. The Packet Container: struct sk_buff<a class="anchor" href="#7-the-packet-container-struct-sk-buff" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>Every packet flowing through the Linux network stack — whether it's being sent or received — lives inside an <code>sk_buff</code> (socket buffer). This structure is carefully designed for performance: headers can be added or removed without copying data, and the same buffer can travel through multiple protocol layers.</p>
 <p>Here's a simplified view:</p>
 <pre><code class="language-c">struct sk_buff {
@@ -305,7 +315,7 @@ tcp_sendmsg()                          [Transport Layer: TCP]
     // ... many more fields
 };
 </code></pre>
-<h4 id="the-four-pointers">The four pointers</h4>
+<h4 id="the-four-pointers">The four pointers<a class="anchor" href="#the-four-pointers" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>The relationship between <code>head</code>, <code>data</code>, <code>tail</code>, and <code>end</code> is crucial:</p>
 <pre><code>|&lt;---------- allocated buffer ----------&gt;|
 head                                    end
@@ -322,7 +332,7 @@ head                                    end
          |&lt;=========&gt;| = actual data (len = tail - data)
                       |&lt;---------------&gt;| = tailroom (space to append)
 </code></pre>
-<h4 id="how-headers-are-added-no-data-movement">How headers are added — no data movement</h4>
+<h4 id="how-headers-are-added-no-data-movement">How headers are added — no data movement<a class="anchor" href="#how-headers-are-added-no-data-movement" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>When a packet travels down the stack, each layer uses <code>skb_push()</code> to prepend its header. But here's the key insight: <strong>no bytes are moved</strong>. Only the <code>data</code> pointer changes:</p>
 <pre><code class="language-c">// skb_push() is essentially just pointer arithmetic:
 static inline void *skb_push(struct sk_buff *skb, unsigned int len)
@@ -385,7 +395,7 @@ tail = 0x10E4
 
 [ headroom ][ TCP hdr ][ payload ][ free space ]
 </code></pre>
-<h4 id="where-are-paged-data-references-stored">Where are paged data references stored?</h4>
+<h4 id="where-are-paged-data-references-stored">Where are paged data references stored?<a class="anchor" href="#where-are-paged-data-references-stored" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>For zero-copy scenarios(when transferring large data), the kernel needs to track which pages contain the data. This information lives in <code>skb_shared_info</code>, a structure located at the <em>end</em> of the sk_buff's data buffer (at <code>skb-&gt;end</code>):</p>
 <pre><code class="language-c">struct skb_shared_info {
     __u8           nr_frags;              // Number of page fragments
@@ -416,16 +426,16 @@ skb_shared_info at skb-&gt;end:
 </code></pre>
 <p>The NIC's scatter-gather DMA reads the linear headers first, then each fragment in order — assembling the complete frame on the wire without ever copying the file data.</p>
 <hr />
-<h3 id="8-inside-tcp-sendmsg-building-tcp-segments">8. Inside tcp_sendmsg: Building TCP Segments</h3>
+<h3 id="8-inside-tcp-sendmsg-building-tcp-segments">8. Inside tcp_sendmsg: Building TCP Segments<a class="anchor" href="#8-inside-tcp-sendmsg-building-tcp-segments" aria-hidden="true" tabindex="-1">#</a></h3>
 <p><code>tcp_sendmsg()</code> is where user data gets transformed into TCP segments. It's surprisingly complex because it has to juggle connection state, memory limits, segmentation, and transmission decisions all at once.</p>
-<h4 id="step-1-verify-connection-state">Step 1: Verify connection state</h4>
+<h4 id="step-1-verify-connection-state">Step 1: Verify connection state<a class="anchor" href="#step-1-verify-connection-state" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>Before doing anything, TCP needs to confirm the connection is usable:</p>
 <pre><code class="language-c">if (sk-&gt;sk_state != TCP_ESTABLISHED) {
     // For blocking sockets: wait for connection to complete
     // For non-blocking: return -EAGAIN if connect() is in progress
 }
 </code></pre>
-<h4 id="step-2-acquire-the-socket-lock">Step 2: Acquire the socket lock</h4>
+<h4 id="step-2-acquire-the-socket-lock">Step 2: Acquire the socket lock<a class="anchor" href="#step-2-acquire-the-socket-lock" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>TCP maintains a lot of internal state — sequence numbers, congestion windows, retransmit queues — and multiple code paths can touch this state simultaneously. Before modifying anything, <code>tcp_sendmsg()</code> grabs the socket lock:</p>
 <pre><code class="language-c">lock_sock(sk);
 </code></pre>
@@ -448,7 +458,7 @@ adding skb to write_queue         removing acked skb from queue
 </code></pre>
 <p>Both are touching the same queues and counters. Without synchronization, you get torn reads, corrupted linked lists, and eventually a kernel panic.</p>
 <p>The socket lock (<code>lock_sock</code>/<code>release_sock</code>) is a sleeping lock — necessary because <code>tcp_sendmsg()</code> might need to wait for memory or copy data from user space, both of which can sleep. If a softirq tries to acquire the lock while a process holds it, the softirq work gets deferred to a backlog and processed later when <code>release_sock()</code> is called.</p>
-<h4 id="step-3-check-send-buffer-space">Step 3: Check send buffer space</h4>
+<h4 id="step-3-check-send-buffer-space">Step 3: Check send buffer space<a class="anchor" href="#step-3-check-send-buffer-space" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>The kernel enforces per-socket memory limits via <code>sk-&gt;sk_sndbuf</code>. If the send buffer is full:</p>
 <ul>
 <li><strong>Blocking socket</strong>: The process sleeps on <code>sk-&gt;sk_sleep</code>, waiting for ACKs to free up space</li>
@@ -460,7 +470,7 @@ adding skb to write_queue         removing acked skb from queue
 }
 </code></pre>
 <p>This is also where send buffer autotuning can kick in — the kernel may dynamically grow <code>sk_sndbuf</code> if memory is available.</p>
-<h4 id="step-4-segment-the-data">Step 4: Segment the data</h4>
+<h4 id="step-4-segment-the-data">Step 4: Segment the data<a class="anchor" href="#step-4-segment-the-data" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>User data rarely fits neatly into a single TCP segment. The kernel must respect the Maximum Segment Size (MSS):</p>
 <pre><code>MSS = MTU - IP header (20 bytes) - TCP header (20 bytes)
 
@@ -547,7 +557,7 @@ out:
 }
 </code></pre>
 <p>Each segment gets queued onto <code>sk-&gt;sk_write_queue</code>, ready for transmission.</p>
-<h4 id="step-5-copy-from-user-space">Step 5: Copy from user space</h4>
+<h4 id="step-5-copy-from-user-space">Step 5: Copy from user space<a class="anchor" href="#step-5-copy-from-user-space" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>The actual copying happens via <code>copy_from_iter_nocache()</code> or similar functions. This is where the kernel validates that the user buffer is actually readable — a bad pointer here would cause <code>-EFAULT</code>.</p>
 <p>For large transfers, the kernel might use page references instead of copying (zero-copy). When this happens:</p>
 <ul>
@@ -556,20 +566,20 @@ out:
 <li>The NIC uses scatter-gather DMA to read directly from those pages</li>
 </ul>
 <p>This requires NIC support for scatter-gather.</p>
-<h4 id="step-6-trigger-transmission">Step 6: Trigger transmission</h4>
+<h4 id="step-6-trigger-transmission">Step 6: Trigger transmission<a class="anchor" href="#step-6-trigger-transmission" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>Finally, <code>tcp_sendmsg()</code> calls <code>tcp_push()</code> to potentially transmit queued segments:</p>
 <pre><code class="language-c">tcp_push(sk, flags, mss, tcp_sk(sk)-&gt;nonagle, ...);
 </code></pre>
 <p>This function checks congestion window limits, pacing, and other flow control state before calling <code>tcp_write_xmit()</code> to actually send packets. But transmission isn't guaranteed — if the congestion window is full, segments stay queued until ACKs arrive.</p>
-<h3 id="9-inside-tcp-push-batching-and-transmission-decisions">9. Inside tcp_push: Batching and Transmission Decisions</h3>
+<h3 id="9-inside-tcp-push-batching-and-transmission-decisions">9. Inside tcp_push: Batching and Transmission Decisions<a class="anchor" href="#9-inside-tcp-push-batching-and-transmission-decisions" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>Not every <code>write()</code> triggers immediate transmission. TCP uses several mechanisms to batch small writes into larger, more efficient segments. Understanding these is key to understanding what <code>tcp_push()</code> actually checks.</p>
-<h4 id="nagles-algorithm-enabled-by-default">Nagle's Algorithm (enabled by default)</h4>
+<h4 id="nagles-algorithm-enabled-by-default">Nagle's Algorithm (enabled by default)<a class="anchor" href="#nagles-algorithm-enabled-by-default" aria-hidden="true" tabindex="-1">#</a></h4>
 <ul>
 <li>If there's already unacknowledged data in flight, buffer small writes</li>
 <li>Only send immediately if: (a) we have a full MSS, or (b) no unACKed data exists</li>
 <li>Disabled with <code>TCP_NODELAY</code> socket option</li>
 </ul>
-<h4 id="tcp-cork-explicit-batching">TCP_CORK (explicit batching)</h4>
+<h4 id="tcp-cork-explicit-batching">TCP_CORK (explicit batching)<a class="anchor" href="#tcp-cork-explicit-batching" aria-hidden="true" tabindex="-1">#</a></h4>
 <ul>
 <li>Tells TCP: &quot;I'm going to send multiple pieces — wait until I'm done&quot;</li>
 <li>Data accumulates in the send buffer without being transmitted</li>
@@ -595,7 +605,7 @@ setsockopt(fd, IPPROTO_TCP, TCP_CORK, &amp;zero, sizeof(zero));
 <li>Cork is explicit programmer control</li>
 <li>You can use both, but <code>TCP_NODELAY</code> disables Nagle while Cork still works</li>
 </ul>
-<h4 id="the-code-path">The code path</h4>
+<h4 id="the-code-path">The code path<a class="anchor" href="#the-code-path" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>With that context, here's what <code>tcp_push()</code> does:</p>
 <pre><code class="language-c">void tcp_push(struct sock *sk, int flags, int mss_now, int nonagle, int size_goal)
 {
@@ -618,9 +628,9 @@ setsockopt(fd, IPPROTO_TCP, TCP_CORK, &amp;zero, sizeof(zero));
 // else: data stays queued, waiting for ACK or more data
 </code></pre>
 <hr />
-<h3 id="10-from-tcp-to-the-wire-the-transmit-path">10. From TCP to the Wire: The Transmit Path</h3>
+<h3 id="10-from-tcp-to-the-wire-the-transmit-path">10. From TCP to the Wire: The Transmit Path<a class="anchor" href="#10-from-tcp-to-the-wire-the-transmit-path" aria-hidden="true" tabindex="-1">#</a></h3>
 <p>Once <code>tcp_push()</code> decides it's okay to send, the packet begins its journey down through the network stack to the NIC.</p>
-<h4 id="tcp-write-xmit-send-segments-within-congestion-window"><code>tcp_write_xmit()</code> — Send segments within congestion window</h4>
+<h4 id="tcp-write-xmit-send-segments-within-congestion-window"><code>tcp_write_xmit()</code> — Send segments within congestion window<a class="anchor" href="#tcp-write-xmit-send-segments-within-congestion-window" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>This function iterates over queued segments and transmits what the congestion window allows:</p>
 <pre><code class="language-c">while ((skb = tcp_send_head(sk))) {
     // Can we send this segment?
@@ -636,7 +646,7 @@ setsockopt(fd, IPPROTO_TCP, TCP_CORK, &amp;zero, sizeof(zero));
     }
 }
 </code></pre>
-<h4 id="tcp-transmit-skb-build-the-tcp-header"><code>tcp_transmit_skb()</code> — Build the TCP header</h4>
+<h4 id="tcp-transmit-skb-build-the-tcp-header"><code>tcp_transmit_skb()</code> — Build the TCP header<a class="anchor" href="#tcp-transmit-skb-build-the-tcp-header" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>This is where the TCP header actually gets constructed:</p>
 <pre><code class="language-c">// Push TCP header into the skb's headroom
 th = (struct tcphdr *)skb_push(skb, tcp_header_size);
@@ -655,7 +665,7 @@ tcp_v4_send_check(sk, skb);
 // Hand to IP layer
 err = ip_queue_xmit(sk, skb, ...);
 </code></pre>
-<h4 id="ip-queue-xmit-ip-layer-processing"><code>ip_queue_xmit()</code> — IP layer processing</h4>
+<h4 id="ip-queue-xmit-ip-layer-processing"><code>ip_queue_xmit()</code> — IP layer processing<a class="anchor" href="#ip-queue-xmit-ip-layer-processing" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>The IP layer adds its header and handles routing:</p>
 <pre><code class="language-c">// Route lookup (cached on socket for performance)
 rt = ip_route_output(...);
@@ -681,24 +691,24 @@ iph-&gt;daddr    = rt-&gt;dst;
 
 // Then call ip_local_out() → dst_output() -&gt; ip_output()
 </code></pre>
-<h4 id="ip-local-out-locally-generated-packets"><code>ip_local_out()</code> — Locally generated packets</h4>
+<h4 id="ip-local-out-locally-generated-packets"><code>ip_local_out()</code> — Locally generated packets<a class="anchor" href="#ip-local-out-locally-generated-packets" aria-hidden="true" tabindex="-1">#</a></h4>
 <ul>
 <li>Validates/sets the IPv4 header checksum via <code>ip_send_check()</code>.</li>
 <li>Runs netfilter <code>LOCAL_OUT</code> (iptables OUTPUT/mangle/NAT) for locally created packets.</li>
 <li>Hands off via <code>dst_output(skb)</code>: usually <code>ip_output()</code> unless IPsec (<code>xfrm</code>) transforms apply.</li>
 </ul>
-<h4 id="ip-output"><code>ip_output</code></h4>
+<h4 id="ip-output"><code>ip_output</code><a class="anchor" href="#ip-output" aria-hidden="true" tabindex="-1">#</a></h4>
 <ul>
 <li>Runs netfilter <code>NF_INET_POST_ROUTING</code> (mangle POSTROUTING / nat POSTROUTING - SNAT)</li>
 </ul>
-<h4 id="ip-output-ip-finish-output-fragmentation-check"><code>ip_output()</code> → <code>ip_finish_output()</code> — Fragmentation check</h4>
+<h4 id="ip-output-ip-finish-output-fragmentation-check"><code>ip_output()</code> → <code>ip_finish_output()</code> — Fragmentation check<a class="anchor" href="#ip-output-ip-finish-output-fragmentation-check" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>If the packet exceeds the path MTU, IP fragmentation happens here. For TCP this is rare since MSS already accounts for MTU.</p>
 <pre><code class="language-c">if (skb-&gt;len &gt; mtu) {
     return ip_fragment(sk, skb, ...);
 }
 return ip_finish_output2(sk, skb);
 </code></pre>
-<h4 id="ip-finish-output2-neighbor-lookup-arp"><code>ip_finish_output2()</code> — Neighbor lookup (ARP)</h4>
+<h4 id="ip-finish-output2-neighbor-lookup-arp"><code>ip_finish_output2()</code> — Neighbor lookup (ARP)<a class="anchor" href="#ip-finish-output2-neighbor-lookup-arp" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>Before sending, we need the destination MAC address:</p>
 <pre><code class="language-c">// Find neighbor entry (ARP cache)
 neigh = dst_neigh_lookup(dst, &amp;nexthop);
@@ -711,7 +721,7 @@ if (neigh) {
     neigh_resolve_output(neigh, skb);
 }
 </code></pre>
-<h4 id="dev-queue-xmit-queueing-discipline-qdisc"><code>dev_queue_xmit()</code> — Queueing discipline (QDisc)</h4>
+<h4 id="dev-queue-xmit-queueing-discipline-qdisc"><code>dev_queue_xmit()</code> — Queueing discipline (QDisc)<a class="anchor" href="#dev-queue-xmit-queueing-discipline-qdisc" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>Packets now enter the traffic control layer. Most systems use the default <code>pfifo_fast</code> qdisc:</p>
 <pre><code class="language-c">// Enqueue to the qdisc
 q-&gt;enqueue(skb, q);
@@ -722,7 +732,7 @@ __qdisc_run(q);
     → dev_hard_start_xmit(skb, dev)
 </code></pre>
 <p>The qdisc allows for traffic shaping, prioritization, and rate limiting (if configured).</p>
-<h4 id="dev-hard-start-xmit-call-the-nic-driver"><code>dev_hard_start_xmit()</code> — Call the NIC driver</h4>
+<h4 id="dev-hard-start-xmit-call-the-nic-driver"><code>dev_hard_start_xmit()</code> — Call the NIC driver<a class="anchor" href="#dev-hard-start-xmit-call-the-nic-driver" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>Finally, we reach the network driver:</p>
 <pre><code class="language-c">// Call driver's transmit function
 ops-&gt;ndo_start_xmit(skb, dev);
@@ -733,7 +743,7 @@ ops-&gt;ndo_start_xmit(skb, dev);
 <li>Writes TX descriptors to the NIC's ring buffer</li>
 <li>Notifies the NIC (doorbell write)</li>
 </ol>
-<h4 id="the-nic-takes-over">The NIC takes over</h4>
+<h4 id="the-nic-takes-over">The NIC takes over<a class="anchor" href="#the-nic-takes-over" aria-hidden="true" tabindex="-1">#</a></h4>
 <p>At this point, the hardware does the rest:</p>
 <ol>
 <li>NIC reads descriptors via DMA</li>
@@ -743,7 +753,7 @@ ops-&gt;ndo_start_xmit(skb, dev);
 </ol>
 <p>The CPU is free to do other work. When transmission completes, the NIC raises an interrupt (or the driver polls in NAPI mode), and the skb memory is freed.</p>
 <hr />
-<h3 id="the-complete-transmit-path-a-quick-recap">The Complete Transmit Path - A quick recap</h3>
+<h3 id="the-complete-transmit-path-a-quick-recap">The Complete Transmit Path - A quick recap<a class="anchor" href="#the-complete-transmit-path-a-quick-recap" aria-hidden="true" tabindex="-1">#</a></h3>
 <pre><code>write(fd, buf, len)                     [User Space]
     │
     ▼ syscall
@@ -792,13 +802,29 @@ tcp_sendmsg()                           [TCP Layer]
                         [Wire] ~~~~~~→
 </code></pre>
 
-    </div>
-</div>
-    </div>
-    <footer class="text-center py-4">
-        <p>&copy; 2025 Darshan N A. All rights reserved.</p>
+  </div>
+  <footer class="post-footer">
+    <p class="post-tags">Filed under <a href="/blogs/tag/linux.html">Linux</a>, <a href="/blogs/tag/kernel.html">Kernel</a>, <a href="/blogs/tag/networking.html">Networking</a>, <a href="/blogs/tag/tcp.html">TCP</a></p>
+    <nav class="post-nav" aria-label="More posts">
+<a class="post-nav-link prev" href="/blogs/behind-the-scenes-of-load-balancinguncovering-the-hidden-ip-translation.html" rel="prev"><span class="post-nav-label">← Older</span><span class="post-nav-title">Behind the Scenes of Load Balancing: Uncovering the Hidden IP Translation</span></a>
+<a class="post-nav-link next" href="/blogs/navigating-the-linux-kernel-network-stackthe-packet-read-path.html" rel="next"><span class="post-nav-label">Newer →</span><span class="post-nav-title">Navigating the Linux Kernel Network Stack: The Packet Read Path</span></a>
+</nav>
+  </footer>
+</article>
+
+    </main>
+
+    <footer class="site-footer">
+      <span>© 2026 Darshan N A</span>
+      <nav aria-label="Elsewhere">
+        <a href="/resume.html" data-nav="resume">Resume</a>
+
+        <a href="/rss.xml">RSS</a>
+        <a href="https://github.com/darshan-na">GitHub</a>
+        <a href="https://www.linkedin.com/in/darshan-na-a20408234/">LinkedIn</a>
+        <a href="https://x.com/darshan_na">X</a>
+      </nav>
     </footer>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="/assets/js/scripts.js"></script>
+  </div>
 </body>
 </html>
